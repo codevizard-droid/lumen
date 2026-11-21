@@ -12,5 +12,7 @@ Installers/linux/lumen
 Installers/linux/Lumen-0.1.0/
 Installers/linux/*.tar.gz
 Installers/linux/*.sha256
+Installers/linux/*.deb
+Installers/linux/*.AppImage
 Installers/windows/*.exe
 Installers/windows/*.msi

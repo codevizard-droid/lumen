@@ -18,9 +18,9 @@ jobs:
     name: Linux (deb + AppImage)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -53,7 +53,7 @@ jobs:
         run: npm run tauri build -- --bundles deb,appimage
 
       - name: Upload artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: lumen-linux
           path: |
@@ -66,9 +66,9 @@ jobs:
     name: Windows (NSIS + MSI)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -85,35 +85,39 @@ jobs:
       - name: Build bundles
         run: npm run tauri build -- --bundles nsis,msi
 
+      # ---------------------------------------------------------------------
       # Optional code signing.
       #
       # 1. Add repository secrets:
       #      WINDOWS_CERTIFICATE          -> base64 of cert.pfx
       #      WINDOWS_CERTIFICATE_PASSWORD -> pfx password
-      # 2. Uncomment the two steps below.
+      # 2. Uncomment `env:` on the job above and the two steps below.
+      #
+      #    env:
+      #      HAS_CERT: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
       #
       # - name: Decode signing certificate
       #   if: env.HAS_CERT == 'true'
-      #   env:
-      #     HAS_CERT: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
       #   shell: pwsh
       #   run: |
       #     $bytes = [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE)
       #     [IO.File]::WriteAllBytes("$env:RUNNER_TEMP\cert.pfx", $bytes)
+      #   env:
+      #     WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
       #
       # - name: Sign installers
       #   if: env.HAS_CERT == 'true'
+      #   shell: pwsh
       #   env:
-      #     HAS_CERT: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
       #     LUMEN_CERT_PATH: ${{ runner.temp }}\cert.pfx
       #     LUMEN_CERT_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
-      #   shell: pwsh
       #   run: |
       #     Get-ChildItem src-tauri\target\release\bundle -Recurse -Include *.exe,*.msi |
       #       ForEach-Object { .\Installers\windows\sign-windows.ps1 -Path $_.FullName }
+      # ---------------------------------------------------------------------
 
       - name: Upload artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: lumen-windows
           path: |
@@ -130,15 +134,18 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
           merge-multiple: true
 
-      - name: List downloaded files
-        run: find artifacts -type f -printf '%p  (%s bytes)\n'
+      - name: Generate checksums
+        run: |
+          cd artifacts
+          find . -maxdepth 1 -type f -printf '%f\n' | sort | xargs -r sha256sum > SHA256SUMS.txt
+          cat SHA256SUMS.txt
 
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: artifacts/**/*
           generate_release_notes: true
