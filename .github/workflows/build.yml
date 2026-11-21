@@ -1,0 +1,145 @@
+name: Build installers
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux (deb + AppImage)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            libssl-dev \
+            patchelf \
+            build-essential \
+            curl \
+            wget \
+            file
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Build bundles
+        run: npm run tauri build -- --bundles deb,appimage
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: lumen-linux
+          path: |
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/appimage/*.AppImage
+          if-no-files-found: error
+          retention-days: 30
+
+  windows:
+    name: Windows (NSIS + MSI)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Build bundles
+        run: npm run tauri build -- --bundles nsis,msi
+
+      # Optional code signing.
+      #
+      # 1. Add repository secrets:
+      #      WINDOWS_CERTIFICATE          -> base64 of cert.pfx
+      #      WINDOWS_CERTIFICATE_PASSWORD -> pfx password
+      # 2. Uncomment the two steps below.
+      #
+      # - name: Decode signing certificate
+      #   if: env.HAS_CERT == 'true'
+      #   env:
+      #     HAS_CERT: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
+      #   shell: pwsh
+      #   run: |
+      #     $bytes = [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE)
+      #     [IO.File]::WriteAllBytes("$env:RUNNER_TEMP\cert.pfx", $bytes)
+      #
+      # - name: Sign installers
+      #   if: env.HAS_CERT == 'true'
+      #   env:
+      #     HAS_CERT: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
+      #     LUMEN_CERT_PATH: ${{ runner.temp }}\cert.pfx
+      #     LUMEN_CERT_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+      #   shell: pwsh
+      #   run: |
+      #     Get-ChildItem src-tauri\target\release\bundle -Recurse -Include *.exe,*.msi |
+      #       ForEach-Object { .\Installers\windows\sign-windows.ps1 -Path $_.FullName }
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: lumen-windows
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/msi/*.msi
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Attach installers to release
+    needs: [linux, windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: List downloaded files
+        run: find artifacts -type f -printf '%p  (%s bytes)\n'
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/**/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true

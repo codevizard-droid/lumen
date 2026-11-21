@@ -1,0 +1,16 @@
+node_modules
+dist
+src-tauri/target
+src-tauri/gen
+downloads
+.DS_Store
+*.log
+
+# Prebuilt installer artifacts are published via GitHub Releases, not git.
+# Only the scripts / icon / docs live in the repository.
+Installers/linux/lumen
+Installers/linux/Lumen-0.1.0/
+Installers/linux/*.tar.gz
+Installers/linux/*.sha256
+Installers/windows/*.exe
+Installers/windows/*.msi

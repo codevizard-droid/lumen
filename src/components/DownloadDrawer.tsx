@@ -1,0 +1,193 @@
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Download,
+  FolderOpen,
+  Pause,
+  Play,
+  Trash2,
+  X,
+} from "lucide-react";
+import type { DownloadTask } from "../lib/types";
+import { formatBytes, formatSpeed } from "../lib/utils";
+
+interface Props {
+  open: boolean;
+  onClose: () => void;
+  tasks: DownloadTask[];
+  onPause: (id: string) => void;
+  onResume: (id: string) => void;
+  onCancel: (id: string) => void;
+  onReveal: (path: string) => void;
+  downloadDir: string;
+}
+
+function StatusText({ task }: { task: DownloadTask }) {
+  if (task.status === "downloading") {
+    return (
+      <span className="text-blue">
+        {formatSpeed(task.speed) || "Starting..."} · {Math.round(task.progress)}%
+      </span>
+    );
+  }
+  if (task.status === "completed") {
+    return <span className="text-green">Completed</span>;
+  }
+  if (task.status === "paused") {
+    return <span className="text-yellow">Paused</span>;
+  }
+  if (task.status === "failed") {
+    return <span className="text-red">{task.error ?? "Failed"}</span>;
+  }
+  return <span className="text-muted">{task.status}</span>;
+}
+
+export function DownloadDrawer({
+  open,
+  onClose,
+  tasks,
+  onPause,
+  onResume,
+  onCancel,
+  onReveal,
+  downloadDir,
+}: Props) {
+  const visibleTasks = tasks.filter((t) => t.status !== "cancelled");
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <>
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={onClose}
+            className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm"
+          />
+          <motion.aside
+            initial={{ x: "100%" }}
+            animate={{ x: 0 }}
+            exit={{ x: "100%" }}
+            transition={{ type: "spring", stiffness: 320, damping: 34 }}
+            className="fixed right-0 top-0 z-50 flex h-full w-full max-w-md flex-col border-l border-white/[0.06] bg-surface/95 backdrop-blur-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-white/[0.06] px-6 py-5">
+              <div>
+                <h2 className="flex items-center gap-2 text-base font-semibold text-text">
+                  <Download className="h-4 w-4 text-purple" />
+                  Downloads
+                </h2>
+                <p className="mt-1 text-[11px] text-muted">
+                  Saved to {downloadDir || "default folder"}
+                </p>
+              </div>
+              <button
+                onClick={onClose}
+                className="rounded-xl p-2 text-muted transition-colors hover:bg-white/5 hover:text-text"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="thin-scroll flex-1 space-y-3 overflow-y-auto px-4 py-4">
+              {visibleTasks.length === 0 && (
+                <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
+                  <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-white/[0.06] bg-surface-2">
+                    <Download className="h-6 w-6 text-muted" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium text-text">No downloads yet</p>
+                    <p className="mt-1 text-xs text-muted">
+                      Search for something and hit Download.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {visibleTasks.map((task) => (
+                <motion.div
+                  key={task.id}
+                  layout
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="rounded-2xl border border-white/[0.06] bg-surface-2/60 p-4"
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="mt-0.5 shrink-0">
+                      {task.status === "completed" ? (
+                        <CheckCircle2 className="h-5 w-5 text-green" />
+                      ) : task.status === "failed" ? (
+                        <AlertCircle className="h-5 w-5 text-red" />
+                      ) : (
+                        <Download className="h-5 w-5 text-purple" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium text-text" title={task.title}>
+                        {task.title}
+                      </p>
+                      <div className="mt-1 flex items-center justify-between gap-2 text-[11px]">
+                        <StatusText task={task} />
+                        <span className="shrink-0 text-muted">
+                          {formatBytes(task.downloaded_bytes)}
+                          {task.total_bytes > 0 ? ` / ${formatBytes(task.total_bytes)}` : ""}
+                        </span>
+                      </div>
+                      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-3">
+                        <motion.div
+                          className="h-full rounded-full bg-gradient-to-r from-purple to-blue"
+                          initial={{ width: 0 }}
+                          animate={{ width: `${task.progress}%` }}
+                          transition={{ ease: "easeOut", duration: 0.3 }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-3 flex items-center justify-end gap-1.5">
+                    {task.status === "downloading" && (
+                      <button
+                        onClick={() => onPause(task.id)}
+                        className="flex items-center gap-1 rounded-lg bg-yellow/10 px-2.5 py-1.5 text-[11px] font-medium text-yellow transition-colors hover:bg-yellow/20"
+                      >
+                        <Pause className="h-3.5 w-3.5" /> Pause
+                      </button>
+                    )}
+                    {(task.status === "paused" || task.status === "failed") && (
+                      <button
+                        onClick={() => onResume(task.id)}
+                        className="flex items-center gap-1 rounded-lg bg-green/10 px-2.5 py-1.5 text-[11px] font-medium text-green transition-colors hover:bg-green/20"
+                      >
+                        <Play className="h-3.5 w-3.5" /> Resume
+                      </button>
+                    )}
+                    {task.status === "completed" && (
+                      <button
+                        onClick={() => onReveal(task.path)}
+                        className="flex items-center gap-1 rounded-lg bg-blue/10 px-2.5 py-1.5 text-[11px] font-medium text-blue transition-colors hover:bg-blue/20"
+                      >
+                        <FolderOpen className="h-3.5 w-3.5" /> Show file
+                      </button>
+                    )}
+                    {(task.status === "downloading" ||
+                      task.status === "paused" ||
+                      task.status === "failed") && (
+                      <button
+                        onClick={() => onCancel(task.id)}
+                        className="flex items-center gap-1 rounded-lg bg-red/10 px-2.5 py-1.5 text-[11px] font-medium text-red transition-colors hover:bg-red/20"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> Cancel
+                      </button>
+                    )}
+                  </div>
+                </motion.div>
+              ))}
+            </div>
+          </motion.aside>
+        </>
+      )}
+    </AnimatePresence>
+  );
+}
