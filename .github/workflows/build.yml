@@ -150,7 +150,12 @@ jobs:
       - name: Generate checksums
         run: |
           cd artifacts
-          find . -maxdepth 1 -type f -printf '%f\n' | sort | xargs -r sha256sum > SHA256SUMS.txt
+          # artifacts may be nested one level deep, so hash recursively and
+          # flatten the paths to bare file names
+          find . -type f ! -name SHA256SUMS.txt -exec sha256sum {} \; \
+            | sed -E 's#^([a-f0-9]{64})  .*/#\1  #' \
+            | sort -k2 > /tmp/SHA256SUMS.txt
+          mv /tmp/SHA256SUMS.txt SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - uses: softprops/action-gh-release@v3
