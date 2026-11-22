@@ -11,7 +11,7 @@ Built with **Rust + Tauri 2** and a custom **React + Tailwind CSS** interface wi
 - **Built-in download manager** — HTTP/HTTPS downloads with live progress, speed, pause/resume, and cancel.
 - **Smart resolution** — GitHub results resolve to the latest platform-appropriate release asset; Archive.org results resolve to the largest file in the item.
 - **Risk labels** — highlights potentially unsafe executables and unofficial sources.
-- **Direct downloads** — files are saved to `~/Work/lumen/downloads` by default, without leaving the app.
+- **Direct downloads** - files are saved to the OS Downloads folder (`Downloads/Lumen` on Windows and Linux) by default, without leaving the app.
 
 ## Tech stack
 
@@ -26,15 +26,26 @@ Built with **Rust + Tauri 2** and a custom **React + Tailwind CSS** interface wi
 
 ### Prerequisites
 
-- Rust (install via [rustup](https://rustup.rs))
+- Rust (install via [rustup](https://rustup.rs)) — on Windows use the
+  `stable-x86_64-pc-windows-msvc` toolchain
 - Node.js 20+
 - Linux: `webkit2gtk-4.1`, `gtk3`, `libayatana-appindicator3` (Tauri prerequisites)
+- Windows: **Microsoft C++ Build Tools** (“Desktop development with C++”) and
+  **WebView2** (preinstalled on Windows 10/11)
 
 ### Run
 
 ```bash
 npm install
 npm run tauri dev
+```
+
+### Test
+
+```bash
+cd src-tauri
+cargo test --lib              # offline unit tests
+cargo test --lib -- --ignored # live search + download smoke tests (network)
 ```
 
 ### Build
@@ -44,6 +55,9 @@ npm run tauri build
 ```
 
 Installers are produced in `src-tauri/target/release/bundle/`.
+On Windows you can also run `Installers/windows/build-windows.ps1`, which
+checks the toolchain, runs the tests and builds the NSIS + MSI installers.
+If the system drive is tight on space, set `CARGO_TARGET_DIR` to another disk.
 
 ## Project structure
 

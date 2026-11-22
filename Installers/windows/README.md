@@ -101,7 +101,17 @@ For CI, add repository secrets and uncomment the signing step in
 
 ## Notes
 
-- Windows downloads are saved to `%USERPROFILE%\Work\lumen\downloads`.
+- Downloads are saved to `%USERPROFILE%\Downloads\Lumen` by default (the OS Downloads folder plus a `Lumen` subfolder).
 - The same binary works on Windows 10 and 11 (x64).
 - ARM64 builds need `--target aarch64-pc-windows-msvc` plus the ARM64 Rust
   toolchain; not configured yet.
+- If the system drive is low on space, point the Rust build cache elsewhere —
+  the script picks it up automatically:
+
+  ```powershell
+  $env:CARGO_TARGET_DIR = "D:\LumenBuild\target"
+  .\Installers\windows\build-windows.ps1
+  ```
+
+- The build script calls `npm.cmd` when available, so it also works when the
+  PowerShell execution policy is `Restricted` (the default).

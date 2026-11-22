@@ -23,15 +23,22 @@ impl DownloadManager {
     }
 }
 
+/// Cross-platform default download folder.
+///
+/// Uses the OS "Downloads" directory (on Windows this is `%USERPROFILE%\Downloads`,
+/// on Linux `$XDG_DOWNLOAD_DIR` / `~/Downloads`) with a `Lumen` subfolder, so no
+/// machine-specific paths are ever hardcoded.
 pub fn default_download_dir_path() -> PathBuf {
-    let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
-    home.join("Work").join("lumen").join("downloads")
+    let base = dirs::download_dir()
+        .or_else(|| dirs::home_dir().map(|home| home.join("Downloads")))
+        .unwrap_or_else(|| PathBuf::from("."));
+    base.join("Lumen")
 }
 
 fn http_client() -> reqwest::Client {
     reqwest::Client::builder()
         .user_agent(
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
         )
         .timeout(std::time::Duration::from_secs(3600))
         .build()
@@ -347,4 +354,68 @@ pub async fn get_downloads(
 #[tauri::command]
 pub fn default_download_dir() -> String {
     default_download_dir_path().to_string_lossy().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures_util::StreamExt;
+
+    #[test]
+    fn default_dir_is_portable_and_inside_downloads() {
+        let dir = default_download_dir_path();
+        let text = dir.to_string_lossy().to_lowercase();
+
+        // Must be an absolute path and must not contain any machine-specific
+        // legacy location such as ~/Work/lumen/downloads.
+        assert!(dir.is_absolute(), "download dir must be absolute: {text}");
+        assert!(
+            !text.contains(r"work\lumen\downloads") && !text.contains("work/lumen/downloads"),
+            "must not use the legacy hardcoded work dir: {text}"
+        );
+        assert!(
+            dir.file_name().map(|n| n == "Lumen").unwrap_or(false),
+            "download dir should end with a Lumen folder: {text}"
+        );
+    }
+
+    /// End-to-end download smoke test: resolves a real URL and writes the file
+    /// into the OS downloads folder. Ignored by default; run with
+    ///   cargo test --lib -- --ignored
+    #[tokio::test]
+    #[ignore = "hits the network and writes a file"]
+    async fn live_download_writes_to_downloads_folder() {
+        let url = crate::resolver::resolve(
+            "https://github.com/tauri-apps/tauri",
+            "GitHub",
+        )
+        .await
+        .expect("resolve should return a direct asset url");
+        assert!(url.starts_with("http"), "resolved url: {url}");
+
+        let dir = default_download_dir_path();
+        tokio::fs::create_dir_all(&dir).await.unwrap();
+        let path = dir.join("lumen-download-selftest.bin");
+
+        let client = http_client();
+        let resp = client.get(&url).send().await.expect("request failed");
+        assert!(resp.status().is_success(), "status {}", resp.status());
+
+        let mut file = tokio::fs::File::create(&path).await.unwrap();
+        let mut stream = resp.bytes_stream();
+        let mut written: u64 = 0;
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.expect("chunk error");
+            file.write_all(&chunk).await.unwrap();
+            written += chunk.len() as u64;
+        }
+        file.flush().await.unwrap();
+
+        let on_disk = tokio::fs::metadata(&path).await.unwrap().len();
+        assert!(written > 0, "nothing was downloaded");
+        assert_eq!(written, on_disk, "bytes written must match file size");
+        println!("downloaded {on_disk} bytes to {}", path.display());
+
+        let _ = tokio::fs::remove_file(&path).await;
+    }
 }

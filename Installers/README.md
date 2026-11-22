@@ -60,6 +60,7 @@ reliably from Linux.
 - Local build: `Installers/windows/build-windows.ps1`
 - CI build: `.github/workflows/build.yml` (artifacts + GitHub Release on tags)
 - Details: `Installers/windows/README.md`
+- Downloads go to `%USERPROFILE%\Downloads\Lumen` (the OS Downloads folder, no hardcoded paths)
 
 ## Checksums
 

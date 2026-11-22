@@ -33,7 +33,7 @@ impl SearchEngine {
     pub async fn search(&self, query: &str, _category: Option<&str>) -> Vec<SearchResult> {
         let client = Client::builder()
             .user_agent(
-                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
             )
             .timeout(std::time::Duration::from_secs(20))
             .build()
@@ -68,5 +68,29 @@ impl SearchEngine {
         });
         all.truncate(150);
         all
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Live smoke test against the real providers. Ignored by default so CI and
+    /// offline builds stay deterministic; run with:
+    ///   cargo test --lib -- --ignored
+    #[tokio::test]
+    #[ignore = "hits the network"]
+    async fn live_search_returns_ranked_results() {
+        let engine = SearchEngine::new();
+        let results = engine.search("ubuntu", None).await;
+        assert!(!results.is_empty(), "expected at least one result");
+        assert!(
+            results.windows(2).all(|w| w[0].score >= w[1].score),
+            "results must be sorted by descending score"
+        );
+        assert!(
+            results.iter().any(|r| r.source != "Web"),
+            "at least one non-web provider should answer"
+        );
     }
 }

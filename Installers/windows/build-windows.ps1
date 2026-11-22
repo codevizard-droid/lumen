@@ -5,9 +5,10 @@
 
 .DESCRIPTION
     Verifies the toolchain, installs npm dependencies and runs the Tauri
-    bundler. Produces:
-        src-tauri\target\release\bundle\nsis\*.exe
-        src-tauri\target\release\bundle\msi\*.msi
+    bundler. Produces (under the Cargo target dir, which honours
+    $env:CARGO_TARGET_DIR):
+        <target>\release\bundle\nsis\*.exe
+        <target>\release\bundle\msi\*.msi
 
 .PARAMETER Bundle
     Which bundles to build: nsis, msi, or all (default).
@@ -54,9 +55,18 @@ try {
 
     Write-Step 'Checking toolchain'
     Assert-Command 'node'  'Install Node.js 20+ from https://nodejs.org'
-    Assert-Command 'npm'   'Install Node.js 20+ from https://nodejs.org'
     Assert-Command 'cargo' 'Install Rust from https://rustup.rs'
     Assert-Command 'rustc' 'Install Rust from https://rustup.rs'
+
+    # Prefer npm.cmd: the npm.ps1 shim is blocked when the PowerShell execution
+    # policy is Restricted (the default on many machines).
+    $npm = (Get-Command 'npm.cmd' -ErrorAction SilentlyContinue).Source
+    if (-not $npm) {
+        $npmCmd = Get-Command 'npm' -ErrorAction SilentlyContinue
+        if (-not $npmCmd) { throw "'npm' was not found in PATH. Install Node.js 20+ from https://nodejs.org" }
+        $npm = $npmCmd.Source
+    }
+    Write-Host ("    {0,-8} {1}" -f 'npm', $npm) -ForegroundColor DarkGray
 
     $arch = (rustc -vV | Select-String '^host:').ToString()
     Write-Host "    $arch" -ForegroundColor DarkGray
@@ -67,18 +77,30 @@ try {
 
     if (-not $SkipInstall) {
         Write-Step 'Installing npm dependencies (npm ci)'
-        npm ci
+        & $npm ci
         if ($LASTEXITCODE -ne 0) { throw "npm ci failed with exit code $LASTEXITCODE" }
+    }
+
+    Write-Step 'Running Rust unit tests'
+    Push-Location (Join-Path $repoRoot 'src-tauri')
+    try {
+        cargo test --lib
+        if ($LASTEXITCODE -ne 0) { throw "cargo test failed with exit code $LASTEXITCODE" }
+    }
+    finally {
+        Pop-Location
     }
 
     $bundles = if ($Bundle -eq 'all') { 'nsis,msi' } else { $Bundle }
     Write-Step "Building bundles: $bundles"
 
-    npm run tauri build -- --bundles $bundles
+    & $npm run tauri build -- --bundles $bundles
     if ($LASTEXITCODE -ne 0) { throw "tauri build failed with exit code $LASTEXITCODE" }
 
     Write-Step 'Build artifacts'
-    $bundleDir = Join-Path $repoRoot 'src-tauri\target\release\bundle'
+    # Respect CARGO_TARGET_DIR (useful when the system drive is low on space).
+    $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $repoRoot 'src-tauri\target' }
+    $bundleDir = Join-Path $targetDir 'release\bundle'
     $artifacts = @()
     if (Test-Path (Join-Path $bundleDir 'nsis')) {
         $artifacts += Get-ChildItem (Join-Path $bundleDir 'nsis') -Filter '*.exe'
