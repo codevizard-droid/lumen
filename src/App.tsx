@@ -1,50 +1,20 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { AnimatePresence, motion } from "framer-motion";
 import { AlertCircle, Download, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CategoryPills } from "./components/CategoryPills";
 import { DownloadDrawer } from "./components/DownloadDrawer";
+import { FileTile } from "./components/FileTile";
 import { Logo } from "./components/Logo";
-import { ResultCard } from "./components/ResultCard";
 import { RiskDialog } from "./components/RiskDialog";
 import { SearchBar } from "./components/SearchBar";
-import type { DownloadTask, SearchResult } from "./lib/types";
+import { SourceDialog } from "./components/SourceDialog";
+import type { DownloadTask, FileGroup, GroupKind, SourceOption } from "./lib/types";
 import { copyToClipboard } from "./lib/utils";
 
-function isDirectFile(url: string): boolean {
-  try {
-    const path = new URL(url).pathname.toLowerCase();
-    const exts = [
-      ".zip",
-      ".tar.gz",
-      ".tgz",
-      ".7z",
-      ".rar",
-      ".exe",
-      ".msi",
-      ".appimage",
-      ".deb",
-      ".rpm",
-      ".dmg",
-      ".pkg",
-      ".mp4",
-      ".mkv",
-      ".mp3",
-      ".flac",
-      ".pdf",
-      ".epub",
-      ".iso",
-      ".apk",
-      ".jar",
-      ".bin",
-    ];
-    return exts.some((ext) => path.endsWith(ext));
-  } catch {
-    return false;
-  }
-}
+const VISIBLE_TILES = 6;
 
 function filenameFromUrl(url: string, fallback: string): string {
   try {
@@ -58,7 +28,7 @@ function filenameFromUrl(url: string, fallback: string): string {
 
 export default function App() {
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<SearchResult[]>([]);
+  const [groups, setGroups] = useState<FileGroup[]>([]);
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
   const [category, setCategory] = useState("all");
@@ -66,8 +36,9 @@ export default function App() {
   const [downloads, setDownloads] = useState<DownloadTask[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [downloadDir, setDownloadDir] = useState("");
+  const [selectedGroup, setSelectedGroup] = useState<FileGroup | null>(null);
   const [resolvingId, setResolvingId] = useState<string | null>(null);
-  const [pendingRisk, setPendingRisk] = useState<SearchResult | null>(null);
+  const [pendingRisk, setPendingRisk] = useState<SourceOption | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
 
@@ -120,52 +91,40 @@ export default function App() {
     setLoading(true);
     setError(null);
     setSearched(true);
+    setSelectedGroup(null);
     try {
-      const data = await invoke<SearchResult[]>("search", { query: q, category: null });
-      setResults(data);
+      const data = await invoke<FileGroup[]>("search", { query: q, category: null });
+      setGroups(data);
     } catch (e) {
       setError(String(e));
-      setResults([]);
+      setGroups([]);
     } finally {
       setLoading(false);
     }
   };
 
-  const performAction = async (result: SearchResult) => {
-    if (result.source === "Torrent") {
-      const ok = await copyToClipboard(result.url);
+  const performAction = async (source: SourceOption) => {
+    if (source.source === "Torrent") {
+      const ok = await copyToClipboard(source.url);
       notify(ok ? "Magnet link copied to clipboard" : "Could not copy magnet link");
       return;
     }
 
-    if (result.source === "Web" && !isDirectFile(result.url)) {
-      try {
-        await openUrl(result.url);
-      } catch {
-        notify("Could not open link");
-      }
-      return;
-    }
-
-    setResolvingId(result.id);
+    setResolvingId(source.id);
     try {
       const resolved = await invoke<string>("resolve_download", {
-        url: result.url,
-        source: result.source,
+        url: source.url,
+        source: source.source,
       });
 
-      if (result.source === "Web" && !isDirectFile(resolved)) {
-        await openUrl(resolved);
-        return;
-      }
-
-      const title = filenameFromUrl(resolved, result.title);
+      const title = filenameFromUrl(resolved, source.title);
       const task = await invoke<DownloadTask>("start_download", {
         url: resolved,
         title,
         saveDir: downloadDir || null,
       });
       setDownloads((prev) => [task, ...prev.filter((t) => t.id !== task.id)]);
+      setSelectedGroup(null);
       setDrawerOpen(true);
       notify(`Downloading ${title}`);
     } catch (e) {
@@ -175,12 +134,12 @@ export default function App() {
     }
   };
 
-  const handleAction = (result: SearchResult) => {
-    if (result.risk === "danger") {
-      setPendingRisk(result);
+  const handleSourceAction = (source: SourceOption) => {
+    if (source.risk === "danger") {
+      setPendingRisk(source);
       return;
     }
-    performAction(result);
+    performAction(source);
   };
 
   const handlePause = async (id: string) => {
@@ -215,15 +174,35 @@ export default function App() {
     }
   };
 
-  const filtered = useMemo(() => {
-    return results.filter((r) => {
+  const categoryGroups = useMemo(() => {
+    return groups.filter((group) => {
       if (category === "all") return true;
-      if (category === "media") return ["video", "audio", "image"].includes(r.category);
-      if (category === "torrent") return r.source === "Torrent";
-      if (category === "web") return r.source === "Web";
-      return r.category === category;
+      if (category === "media") {
+        return ["video", "audio", "image"].includes(group.category);
+      }
+      return group.category === category;
     });
-  }, [results, category]);
+  }, [groups, category]);
+
+  const sections = useMemo(() => {
+    const visible = categoryGroups.slice(0, VISIBLE_TILES);
+    const order: GroupKind[] = ["product", "similar", "extensions", "fork"];
+    const labels: Record<GroupKind, string> = {
+      product: "Best match",
+      similar: "Similar products",
+      extensions: "Extensions & add-ons",
+      fork: "Forks",
+    };
+    return order
+      .map((kind) => ({
+        kind,
+        label: labels[kind],
+        groups: visible.filter((group) => group.kind === kind),
+      }))
+      .filter((section) => section.groups.length > 0);
+  }, [categoryGroups]);
+
+  const visibleCount = sections.reduce((total, section) => total + section.groups.length, 0);
 
   const activeDownloads = downloads.filter(
     (t) => t.status === "downloading" || t.status === "paused",
@@ -276,19 +255,16 @@ export default function App() {
           )}
 
           {loading && (
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
               {Array.from({ length: 6 }).map((_, i) => (
                 <div
                   key={i}
-                  className="h-[132px] rounded-2xl border border-white/[0.04] bg-surface/40 p-4"
+                  className="flex h-[66px] items-center gap-3 rounded-xl border border-white/[0.04] bg-surface/40 p-3"
                 >
-                  <div className="flex gap-4">
-                    <div className="shimmer h-12 w-12 shrink-0 rounded-xl" />
-                    <div className="flex-1 space-y-2">
-                      <div className="shimmer h-3 w-24 rounded" />
-                      <div className="shimmer h-4 w-3/4 rounded" />
-                      <div className="shimmer h-3 w-full rounded" />
-                    </div>
+                  <div className="shimmer h-10 w-10 shrink-0 rounded-lg" />
+                  <div className="flex-1 space-y-2">
+                    <div className="shimmer h-3.5 w-1/2 rounded" />
+                    <div className="shimmer h-2.5 w-3/4 rounded" />
                   </div>
                 </div>
               ))}
@@ -306,50 +282,67 @@ export default function App() {
                 <Search className="h-8 w-8 text-purple/70" />
                 <div className="absolute inset-0 -z-10 rounded-3xl bg-purple/10 blur-2xl" />
               </div>
-              <h2 className="text-xl font-semibold text-text">Search the universe</h2>
+              <h2 className="text-xl font-semibold text-text">Find the file, not the website</h2>
               <p className="mt-2 max-w-md text-sm leading-relaxed text-muted">
-                Find apps, documents, media, and torrents from multiple sources at once.
-                Everything downloads right here.
+                Search for an app, document, or media file. Lumen finds the best available
+                sources and downloads the file without opening a browser.
               </p>
               <div className="mt-6 flex flex-wrap items-center justify-center gap-2 text-[11px] text-muted">
-                {["GitHub", "Archive.org", "Torrents", "Web"].map((s) => (
+                {["Official", "Verified", "Community"].map((level) => (
                   <span
-                    key={s}
+                    key={level}
                     className="rounded-full border border-white/[0.06] bg-surface/50 px-3 py-1"
                   >
-                    {s}
+                    {level}
                   </span>
                 ))}
               </div>
             </motion.div>
           )}
 
-          {!loading && searched && filtered.length === 0 && !error && (
+          {!loading && searched && visibleCount === 0 && !error && (
             <div className="flex flex-col items-center justify-center py-20 text-center">
               <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-white/[0.06] bg-surface-2">
                 <Search className="h-7 w-7 text-muted" />
               </div>
-              <p className="text-sm font-medium text-text">No results found</p>
+              <p className="text-sm font-medium text-text">No files found</p>
               <p className="mt-1 max-w-sm text-xs text-muted">
-                Try a different keyword, or switch to the All category to see everything.
+                Try a different file name, or switch to the All category.
               </p>
             </div>
           )}
 
-          {!loading && filtered.length > 0 && (
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              <AnimatePresence mode="popLayout">
-                {filtered.map((result, index) => (
-                  <ResultCard
-                    key={result.id}
-                    result={result}
-                    index={index}
-                    onAction={handleAction}
-                    resolving={resolvingId === result.id}
-                  />
-                ))}
-              </AnimatePresence>
-            </div>
+          {!loading && visibleCount > 0 && (
+            <>
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">
+                  Results
+                </h2>
+                <span className="text-[11px] text-muted">
+                  Showing {visibleCount} of {categoryGroups.length}
+                </span>
+              </div>
+              {sections.map((section) => (
+                <section key={section.kind} className="mb-5 last:mb-0">
+                  <h3 className="mb-2 text-[10px] font-medium uppercase tracking-[0.16em] text-muted/70">
+                    {section.label}
+                  </h3>
+                  <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                    <AnimatePresence mode="popLayout">
+                      {section.groups.map((group, index) => (
+                        <FileTile
+                          key={group.id}
+                          group={group}
+                          index={index}
+                          featured={section.kind === "product"}
+                          onOpen={() => setSelectedGroup(group)}
+                        />
+                      ))}
+                    </AnimatePresence>
+                  </div>
+                </section>
+              ))}
+            </>
           )}
         </div>
       </main>
@@ -365,12 +358,19 @@ export default function App() {
         downloadDir={downloadDir}
       />
 
+      <SourceDialog
+        group={selectedGroup}
+        onClose={() => setSelectedGroup(null)}
+        onSelect={handleSourceAction}
+        resolvingId={resolvingId}
+      />
+
       <RiskDialog
         result={pendingRisk}
         onCancel={() => setPendingRisk(null)}
-        onConfirm={(result) => {
+        onConfirm={(source) => {
           setPendingRisk(null);
-          performAction(result);
+          performAction(source);
         }}
       />
 

@@ -2,13 +2,16 @@
 
 - Download Queue
 - Resume Downloads
-- Trust Engine
+- Trust Engine — `Official` / `Verified` / `Community` source levels
+- File-first grouped results (about six tiles, sources ranked by trust)
+- Official vendor catalogue for popular apps (Chrome, Firefox, Telegram, 7-Zip)
 
-# Next
+# Next in queue
 
-- Winget
-- Flathub
-- SourceForge
+- SourceForge provider (`Verified`)
+- Softpedia provider (`Verified`)
+- Winget provider (`Official`)
+- Flathub provider (`Official`)
 
 # Future
 

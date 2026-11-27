@@ -1,5 +1,5 @@
 use super::SearchProvider;
-use crate::models::SearchResult;
+use crate::models::{SearchResult, TrustLevel};
 use async_trait::async_trait;
 use reqwest::Client;
 use serde::Deserialize;
@@ -109,6 +109,9 @@ impl SearchProvider for ArchiveProvider {
                         doc.identifier
                     )),
                     score: 0.0,
+                    trust: TrustLevel::Verified,
+                    fork: false,
+                    rating: 3,
                 }
             })
             .collect())

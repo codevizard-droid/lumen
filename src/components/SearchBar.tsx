@@ -43,7 +43,7 @@ export function SearchBar({ value, onChange, onSearch, loading }: Props) {
             if (e.key === "Enter") onSearch();
           }}
           autoFocus
-          placeholder="Search apps, documents, media, torrents..."
+          placeholder="Search for a file, app, or document..."
           className="flex-1 bg-transparent text-base text-text outline-none placeholder:text-muted/60"
         />
         <div className="hidden items-center gap-1 rounded-lg border border-white/10 bg-surface-2/80 px-2 py-1 text-[10px] text-muted sm:flex">

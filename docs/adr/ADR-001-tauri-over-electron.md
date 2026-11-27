@@ -186,5 +186,5 @@ Any migration is a new ADR with a migration plan, not an incidental rewrite.
 
 ## Related ADRs
 
-- [ADR-002](ADR-002-resolver-first-browser-handoff.md) — how the backend boundary is used for resolution.
+- [ADR-008](ADR-008-file-first-trust-levels.md) — how the backend boundary is used for resolution and file grouping.
 - [ADR-006](ADR-006-http-only-downloads.md) — the download engine that relies on the Rust core.

@@ -56,13 +56,20 @@ jobs:
       - name: Build bundles
         run: npm run tauri build -- --bundles deb,appimage
 
+      - name: Package Linux release archive
+        run: |
+          mkdir -p release
+          cp src-tauri/target/release/bundle/appimage/*.AppImage release/
+          cp src-tauri/target/release/bundle/deb/*.deb release/
+          cp Installers/linux/README.txt Installers/linux/install.sh Installers/linux/lumen.svg release/
+          ls -l release
+          tar -czf Lumen_0.1.1_linux_x86_64.tar.gz -C release .
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:
           name: lumen-linux
-          path: |
-            src-tauri/target/release/bundle/deb/*.deb
-            src-tauri/target/release/bundle/appimage/*.AppImage
+          path: Lumen_0.1.1_linux_x86_64.tar.gz
           if-no-files-found: error
           retention-days: 30
 
@@ -158,40 +165,64 @@ jobs:
           mv /tmp/SHA256SUMS.txt SHA256SUMS.txt
           cat SHA256SUMS.txt
 
+      - name: Remove stale Linux assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          gh release view "$tag" --json assets --jq '.assets[].name' 2>/dev/null | while read -r name; do
+            case "$name" in
+              *.deb|*.AppImage)
+                gh release delete-asset "$tag" "$name" --yes
+                ;;
+            esac
+          done
+        continue-on-error: true
+
       - uses: softprops/action-gh-release@v3
         with:
-          name: Lumen 0.1.1 — універсальний пошук і завантаження
+          name: Lumen 0.1.1 — файли, а не сайти
           files: artifacts/**/*
           fail_on_unmatched_files: true
+          overwrite_files: true
           body: |
             ## Lumen 0.1.1
 
-            Універсальний пошук і завантаження файлів в одному вікні: застосунки,
-            документи, медіа та торенти з кількох джерел одночасно, з
-            алгоритмічним ранжуванням (без AI) і вбудованим завантажувачем.
+            Пошук, який одразу показує файли. Знайдіть програму, документ або
+            медіа — Lumen покаже кілька плиток, а всередині кожної — джерела
+            завантаження, відсортовані за довірою. Браузер не потрібен.
 
             ### Що вміє
 
-            - Мульти-джерельний пошук: GitHub, Archive.org, торент-індекс і веб-результати
-            - Ранжування за релевантністю (fuzzy-збіг назв + покриття ключових слів)
-            - Мітки джерела, попередження про ризик і відсоток збігу
-            - Завантаження прямо в застосунку: прогрес, швидкість, пауза/продовження, скасування
-            - Файли зберігаються в системну теку завантажень: `Downloads/Lumen` (Windows і Linux)
+            - До шести плиток на запит: сам продукт, схожі продукти, розширення
+              та форки — у цьому порядку
+            - Джерела всередині плитки: **Official → Verified → Community**
+            - Офіційний каталог для популярних програм (Chrome, Firefox,
+              Telegram Desktop, 7-Zip)
+            - Завантаження прямо в застосунку: прогрес, швидкість,
+              пауза/продовження, скасування
+            - Файли зберігаються в системну теку завантажень: `Downloads/Lumen`
 
             ### Інсталятори
 
             | Платформа | Файли |
             | --- | --- |
             | Windows 10/11 (x64) | `Lumen_0.1.1_x64-setup.exe` (NSIS), `Lumen_0.1.1_x64_en-US.msi` |
-            | Linux (x86_64) | `lumen_0.1.1_amd64.deb` (Debian/Ubuntu), `Lumen_0.1.1_amd64.AppImage` |
+            | Linux (x86_64) | `Lumen_0.1.1_linux_x86_64.tar.gz` (містить `.AppImage` і `.deb`) |
 
             Вихідний код — в архівах `Source code (zip)` / `Source code (tar.gz)` нижче.
 
             ### Встановлення
 
             - **Windows:** запустіть `setup.exe` (не потребує прав адміністратора) або `msi`.
-            - **Linux, .deb:** `sudo apt install ./lumen_0.1.1_amd64.deb`
-            - **Linux, AppImage:** `chmod +x Lumen_0.1.1_amd64.AppImage && ./Lumen_0.1.1_amd64.AppImage`
+            - **Linux:**
+              ```bash
+              tar -xzf Lumen_0.1.1_linux_x86_64.tar.gz
+              sudo apt install ./lumen_0.1.1_amd64.deb   # Debian / Ubuntu
+              # або
+              chmod +x Lumen_0.1.1_amd64.AppImage && ./Lumen_0.1.1_amd64.AppImage
+              ```
 
             ### Цілісність файлів
 

@@ -4,8 +4,20 @@ pub fn assess_risk(title: &str, url: &str, source: &str) -> String {
     let lower = format!("{} {}", title, url).to_lowercase();
 
     let dangerous_exts = [
-        ".exe", ".msi", ".bat", ".cmd", ".ps1", ".scr", ".vbs", ".jar", ".app", ".dmg", ".pkg",
-        ".appimage", ".deb", ".rpm",
+        ".exe",
+        ".msi",
+        ".bat",
+        ".cmd",
+        ".ps1",
+        ".scr",
+        ".vbs",
+        ".jar",
+        ".app",
+        ".dmg",
+        ".pkg",
+        ".appimage",
+        ".deb",
+        ".rpm",
     ];
     let has_dangerous_ext = dangerous_exts.iter().any(|ext| lower.contains(ext));
 

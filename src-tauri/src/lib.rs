@@ -6,11 +6,11 @@ mod search;
 mod security;
 
 use downloader::DownloadManager;
-use models::SearchResult;
+use models::FileGroup;
 use search::SearchEngine;
 
 #[tauri::command]
-async fn search(query: String, category: Option<String>) -> Result<Vec<SearchResult>, String> {
+async fn search(query: String, category: Option<String>) -> Result<Vec<FileGroup>, String> {
     let engine = SearchEngine::new();
     Ok(engine.search(&query, category.as_deref()).await)
 }

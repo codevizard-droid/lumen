@@ -1,11 +1,12 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { AlertTriangle } from "lucide-react";
-import type { SearchResult } from "../lib/types";
+import type { SourceOption } from "../lib/types";
+import { sourceLabels } from "../lib/utils";
 
 interface Props {
-  result: SearchResult | null;
+  result: SourceOption | null;
   onCancel: () => void;
-  onConfirm: (result: SearchResult) => void;
+  onConfirm: (result: SourceOption) => void;
 }
 
 export function RiskDialog({ result, onCancel, onConfirm }: Props) {
@@ -35,8 +36,12 @@ export function RiskDialog({ result, onCancel, onConfirm }: Props) {
             </h3>
             <p className="mt-1 line-clamp-2 text-sm text-muted">{result?.title}</p>
             <p className="mt-3 text-sm leading-relaxed text-muted">
-              This result comes from an unofficial source and may contain malware or
-              unwanted software. Only continue if you trust the publisher.
+              This file comes from{" "}
+              <span className="text-text">
+                {result ? (sourceLabels[result.source] ?? result.source) : "an unknown source"}
+              </span>{" "}
+              and may contain malware or unwanted software. Only continue if you trust the
+              publisher.
             </p>
             <div className="mt-6 flex justify-end gap-2">
               <button

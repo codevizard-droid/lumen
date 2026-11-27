@@ -1,12 +1,16 @@
-use crate::models::SearchResult;
+use crate::models::{FileGroup, SearchResult};
 use crate::ranking::score_result;
 use async_trait::async_trait;
 use reqwest::Client;
 
 pub mod archive;
 pub mod github;
+mod group;
+pub mod official;
 pub mod torrent;
 pub mod web;
+
+use group::group_results;
 
 #[async_trait]
 pub trait SearchProvider: Send + Sync {
@@ -22,15 +26,21 @@ impl SearchEngine {
     pub fn new() -> Self {
         Self {
             providers: vec![
+                // The vendor endpoint comes first so its display name ("Google
+                // Chrome") becomes the product tile's title when it matches.
+                Box::new(official::OfficialProvider),
                 Box::new(github::GithubProvider),
                 Box::new(archive::ArchiveProvider),
                 Box::new(torrent::TorrentProvider),
+                // Web is kept as a source of direct file links only. Page
+                // results are discarded, so the user never leaves Lumen for a
+                // browser.
                 Box::new(web::WebProvider),
             ],
         }
     }
 
-    pub async fn search(&self, query: &str, _category: Option<&str>) -> Vec<SearchResult> {
+    pub async fn search(&self, query: &str, _category: Option<&str>) -> Vec<FileGroup> {
         let client = Client::builder()
             .user_agent(
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
@@ -61,36 +71,65 @@ impl SearchEngine {
             score_result(r, query);
         }
 
-        all.sort_by(|a, b| {
-            b.score
-                .partial_cmp(&a.score)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
-        all.truncate(150);
-        all
+        group_results(all, query)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::GroupKind;
 
-    /// Live smoke test against the real providers. Ignored by default so CI and
-    /// offline builds stay deterministic; run with:
-    ///   cargo test --lib -- --ignored
+    /// Manual smoke test against the live providers:
+    ///   cargo test --lib live_search -- --ignored --nocapture
     #[tokio::test]
-    #[ignore = "hits the network"]
-    async fn live_search_returns_ranked_results() {
-        let engine = SearchEngine::new();
-        let results = engine.search("ubuntu", None).await;
-        assert!(!results.is_empty(), "expected at least one result");
-        assert!(
-            results.windows(2).all(|w| w[0].score >= w[1].score),
-            "results must be sorted by descending score"
-        );
-        assert!(
-            results.iter().any(|r| r.source != "Web"),
-            "at least one non-web provider should answer"
-        );
+    #[ignore = "hits live provider APIs"]
+    async fn live_search_shows_the_product_first() {
+        let groups = SearchEngine::new().search("google", None).await;
+        for group in &groups {
+            println!(
+                "{:?}\t{}\t{} sources",
+                group.kind,
+                group.title,
+                group.sources.len()
+            );
+        }
+
+        let product = groups
+            .iter()
+            .find(|group| group.kind == GroupKind::Product)
+            .expect("a product tile");
+        if cfg!(target_os = "windows") {
+            assert_eq!(product.title, "Google Chrome");
+            assert!(
+                product
+                    .sources
+                    .iter()
+                    .any(|source| source.source == "Official")
+            );
+        }
+    }
+
+    /// Same as above for any query:
+    ///   $env:LUMEN_QUERY='electron'; cargo test --lib live_query -- --ignored --nocapture
+    #[tokio::test]
+    #[ignore = "hits live provider APIs"]
+    async fn live_query_prints_the_grouped_tiles() {
+        let Ok(query) = std::env::var("LUMEN_QUERY") else {
+            return;
+        };
+
+        for group in SearchEngine::new().search(&query, None).await {
+            println!(
+                "{:?}\t{}\tparent={:?}\t{} sources",
+                group.kind,
+                group.title,
+                group.parent,
+                group.sources.len()
+            );
+            for source in &group.sources {
+                println!("\t{:?}\t{}\t{}", source.trust, source.source, source.url);
+            }
+        }
     }
 }

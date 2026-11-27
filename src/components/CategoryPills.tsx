@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import { AppWindow, FileText, Film, Globe, Magnet, Sparkles } from "lucide-react";
+import { AppWindow, FileText, Film, Package, Sparkles } from "lucide-react";
 import { cn } from "../lib/utils";
 
 const categories = [
@@ -7,8 +7,7 @@ const categories = [
   { id: "app", label: "Apps", icon: AppWindow },
   { id: "document", label: "Documents", icon: FileText },
   { id: "media", label: "Media", icon: Film },
-  { id: "torrent", label: "Torrents", icon: Magnet },
-  { id: "web", label: "Web", icon: Globe },
+  { id: "other", label: "Other", icon: Package },
 ];
 
 interface Props {

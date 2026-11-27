@@ -2,8 +2,8 @@ use crate::models::DownloadTask;
 use futures_util::StreamExt;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::Mutex;
@@ -116,13 +116,7 @@ async fn download_file(
     }
 
     if !resp.status().is_success() && resp.status() != reqwest::StatusCode::PARTIAL_CONTENT {
-        set_error(
-            &manager,
-            &app,
-            &id,
-            format!("HTTP {}", resp.status()),
-        )
-        .await;
+        set_error(&manager, &app, &id, format!("HTTP {}", resp.status())).await;
         return;
     }
 
@@ -173,16 +167,7 @@ async fn download_file(
                     } else {
                         0.0
                     };
-                    update_task(
-                        &app,
-                        &manager,
-                        &id,
-                        downloaded,
-                        total,
-                        speed,
-                        "downloading",
-                    )
-                    .await;
+                    update_task(&app, &manager, &id, downloaded, total, speed, "downloading").await;
                     last_update = std::time::Instant::now();
                     last_bytes = downloaded;
                 }
@@ -385,12 +370,9 @@ mod tests {
     #[tokio::test]
     #[ignore = "hits the network and writes a file"]
     async fn live_download_writes_to_downloads_folder() {
-        let url = crate::resolver::resolve(
-            "https://github.com/tauri-apps/tauri",
-            "GitHub",
-        )
-        .await
-        .expect("resolve should return a direct asset url");
+        let url = crate::resolver::resolve("https://github.com/tauri-apps/tauri", "GitHub")
+            .await
+            .expect("resolve should return a direct asset url");
         assert!(url.starts_with("http"), "resolved url: {url}");
 
         let dir = default_download_dir_path();
