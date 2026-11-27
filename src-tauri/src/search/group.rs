@@ -21,7 +21,7 @@ use crate::security::assess_risk;
 use std::collections::{HashMap, HashSet};
 
 /// One tile never turns into an endless list.
-const MAX_SOURCES_PER_GROUP: usize = 10;
+const MAX_SOURCES_PER_GROUP: usize = 24;
 
 /// Related tiles are capped so the main product stays visible without
 /// scrolling.
@@ -141,6 +141,10 @@ fn is_tool_word(word: &str) -> bool {
             | "headless"
             | "shell"
             | "node"
+            | "cdp"
+            | "mcp"
+            | "skill"
+            | "decryptor"
             | "win32"
             | "linux"
             | "mac"
@@ -389,7 +393,18 @@ fn brand_owner(brand: &str, owner: &str) -> bool {
     if owner.chars().count() > brand.chars().count() + 8 {
         return false;
     }
-    owner.starts_with(&brand) || owner.ends_with(&brand)
+
+    let extra = if let Some(rest) = owner.strip_prefix(&brand) {
+        rest
+    } else if let Some(rest) = owner.strip_suffix(&brand) {
+        rest
+    } else {
+        return false;
+    };
+
+    // The rest must be a word of its own: `GoogleChrome` (google + chrome),
+    // not `chromedp` (chrome + dp) and not `chrome-php`.
+    extra.chars().count() >= 3 && extra.chars().all(|c| c.is_alphanumeric()) && !is_tool_word(extra)
 }
 
 fn shares_word(words: &[String], product_words: &[String]) -> bool {
@@ -509,7 +524,10 @@ fn classify_words(
 
     if starts_with(words, product_words) && words.len() > product_words.len() {
         let suffix = &words[product_words.len()..];
-        if suffix.iter().any(|word| is_extension_word(word)) {
+        if suffix
+            .iter()
+            .any(|word| is_extension_word(word) || is_tool_word(word))
+        {
             return Some(extensions(&title, product_title));
         }
         if suffix.iter().any(|word| {
@@ -646,10 +664,20 @@ pub(crate) fn group_results(results: Vec<SearchResult>, query: &str) -> Vec<File
     let mut groups: Vec<FileGroup> = Vec::new();
     let mut index: HashMap<String, usize> = HashMap::new();
 
+    // A vendor catalogue entry is the authoritative product. GitHub repos
+    // named after the product are usually libraries or tools about it
+    // (`chrome-php/chrome`), not the product itself, so they must not be
+    // listed as official downloads of the vendor's tile.
+    let has_vendor_product = results.iter().any(|result| result.source == "Official");
+
     for result in results {
         let Some(classified) = classify(&result, &product_title, &product_words) else {
             continue;
         };
+        if has_vendor_product && result.source == "GitHub" && classified.kind == GroupKind::Product
+        {
+            continue;
+        }
         let group_key = format!("{}|{}", classified.kind.rank(), classified.key);
         let position = *index.entry(group_key).or_insert_with(|| {
             groups.push(FileGroup {
@@ -722,6 +750,9 @@ pub(crate) fn group_results(results: Vec<SearchResult>, query: &str) -> Vec<File
             a.trust
                 .rank()
                 .cmp(&b.trust.rank())
+                // The vendor's own endpoint comes before a GitHub release of
+                // the same trust level.
+                .then_with(|| (a.source != "Official").cmp(&(b.source != "Official")))
                 .then_with(|| b.rating.cmp(&a.rating))
                 .then_with(|| {
                     b.score
@@ -865,6 +896,29 @@ mod tests {
             .expect("Google Earth is its own tile");
         assert_eq!(earth.kind, GroupKind::Similar);
         assert_eq!(earth.sources.len(), 1);
+    }
+
+    #[test]
+    fn a_vendor_product_does_not_absorb_github_lookalikes() {
+        let groups = group_results(
+            vec![
+                result(
+                    "official-chrome",
+                    "Google Chrome",
+                    "Official",
+                    TrustLevel::Official,
+                    5,
+                    100.0,
+                ),
+                github("gh-chrome-php", "chrome-php/chrome", 80.0),
+            ],
+            "chrome",
+        );
+
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].title, "Google Chrome");
+        assert_eq!(groups[0].sources.len(), 1);
+        assert_eq!(groups[0].sources[0].source, "Official");
     }
 
     #[test]

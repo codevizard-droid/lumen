@@ -11,6 +11,9 @@ a dark pastel theme and smooth animations.
 
 - **File-first results** — results are grouped into about six tiles by file name.
   Opening a tile shows every available source for that file.
+- **Multiple downloads per tile** — GitHub release assets are listed
+  individually (Windows, macOS, Linux), and vendor entries include 64-bit and
+  32-bit installers. Drivers, symbols and checksums are filtered out.
 - **Trust-ranked sources** — sources are ordered as `Official`, `Verified`, then
   `Community`, with a star rating for display. If no official source exists, the
   tile says so and lists the available alternatives.

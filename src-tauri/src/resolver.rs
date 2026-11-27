@@ -4,7 +4,7 @@ use serde::Deserialize;
 /// Extensions that Lumen is willing to treat as a direct file. Web search
 /// results that point at an HTML page are dropped; only these are allowed to
 /// become a source option.
-pub(crate) fn is_direct_file(url: &str) -> bool {
+fn has_file_extension(path: &str) -> bool {
     const EXTENSIONS: &[&str] = &[
         ".zip",
         ".tar.gz",
@@ -29,11 +29,55 @@ pub(crate) fn is_direct_file(url: &str) -> bool {
         ".jar",
         ".bin",
     ];
+    let path = path.to_lowercase();
+    EXTENSIONS.iter().any(|extension| path.ends_with(extension))
+}
+
+pub(crate) fn is_direct_file(url: &str) -> bool {
     let Ok(parsed) = reqwest::Url::parse(url) else {
         return false;
     };
-    let path = parsed.path().to_lowercase();
-    EXTENSIONS.iter().any(|extension| path.ends_with(extension))
+    has_file_extension(parsed.path())
+}
+
+/// A GitHub release asset that is the product itself, not a build artefact.
+///
+/// Release pages mix the installer with drivers, debug symbols, checksums and
+/// source archives. Listing all of them as download sources would bury the
+/// actual program, so the components are filtered out.
+pub(crate) fn is_release_asset(name: &str) -> bool {
+    let name = name.to_lowercase();
+    if !has_file_extension(&name) {
+        return false;
+    }
+
+    const COMPONENTS: &[&str] = &[
+        "driver",
+        "headless",
+        "symbols",
+        "symbol",
+        "dsym",
+        "debug",
+        "source",
+        "checksum",
+        "sha256",
+        "sha512",
+        "shasums",
+        "blockmap",
+        "crashpad",
+        "toolchain",
+        "snapshot",
+        "xcache",
+        "ffmpeg",
+        "pdb",
+        "codec",
+        "codecs",
+        "sfx",
+        "totalcmd",
+        ".sig",
+        ".asc",
+    ];
+    !COMPONENTS.iter().any(|component| name.contains(component))
 }
 
 /// A repository or listing page: not a file, and not a single release either.
@@ -133,6 +177,12 @@ async fn resolve_official(client: &Client, url: &str) -> Result<String, String> 
 }
 
 async fn resolve_github(client: &Client, url: &str) -> Result<String, String> {
+    // Release assets are already direct files. Resolving them through the
+    // "latest release" endpoint would ignore the asset the user picked.
+    if is_direct_file(url) {
+        return Ok(url.to_string());
+    }
+
     let repo = repo_slug(url).ok_or_else(|| "Invalid GitHub URL".to_string())?;
     let api = format!("https://api.github.com/repos/{}/releases/latest", repo);
     let resp = client.get(&api).send().await.map_err(|e| e.to_string())?;
@@ -278,6 +328,23 @@ mod tests {
         assert!(is_direct_file("https://example.com/app.zip"));
         assert!(is_direct_file("https://example.com/app.tar.gz"));
         assert!(is_direct_file("https://example.com/manual.pdf"));
+    }
+
+    #[test]
+    fn release_assets_keep_the_program_and_drop_components() {
+        assert!(is_release_asset("ChromeStandaloneSetup64.exe"));
+        assert!(is_release_asset("electron-v41.0.0-win32-x64.zip"));
+        assert!(is_release_asset("node-v22.0.0-linux-x64.tar.gz"));
+        assert!(!is_release_asset("chromedriver-v41.0.0-win32-x64.zip"));
+        assert!(!is_release_asset("electron-v41.0.0-win32-x64-symbols.zip"));
+        assert!(!is_release_asset("electron-v41.0.0-win32-x64-pdb.zip"));
+        assert!(!is_release_asset("mksnapshot-v41.0.0-win32-x64.zip"));
+        assert!(!is_release_asset("ffmpeg-v41.0.0-win32-x64.zip"));
+        assert!(!is_release_asset("Codecs-x64.7z"));
+        assert!(!is_release_asset("Sfx-Setup-arm64.7z"));
+        assert!(!is_release_asset("TotalCmd.7z"));
+        assert!(!is_release_asset("SHASUMS256.txt"));
+        assert!(!is_release_asset("electron-api.json"));
     }
 
     #[test]

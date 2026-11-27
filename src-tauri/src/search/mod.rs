@@ -107,6 +107,10 @@ mod tests {
                     .iter()
                     .any(|source| source.source == "Official")
             );
+            assert!(
+                product.sources.len() >= 2,
+                "the product should offer more than one download"
+            );
         }
     }
 
@@ -128,7 +132,13 @@ mod tests {
                 group.sources.len()
             );
             for source in &group.sources {
-                println!("\t{:?}\t{}\t{}", source.trust, source.source, source.url);
+                println!(
+                    "\t{:?}\t{}\t{}\t{}",
+                    source.trust,
+                    source.source,
+                    source.description.as_deref().unwrap_or(""),
+                    source.url
+                );
             }
         }
     }

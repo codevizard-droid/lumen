@@ -145,7 +145,7 @@ impl SearchProvider for WebProvider {
             });
         }
 
-        results.truncate(15);
+        results.truncate(30);
         Ok(results)
     }
 }

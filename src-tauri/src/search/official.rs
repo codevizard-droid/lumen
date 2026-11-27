@@ -19,11 +19,18 @@ use reqwest::Client;
 
 pub struct OfficialProvider;
 
+struct Endpoint {
+    url: &'static str,
+    /// A short, human-readable name shown next to the source. The vendor URLs
+    /// are often redirects, so the real file name is not known until download.
+    label: &'static str,
+}
+
 struct Entry {
     aliases: &'static [&'static str],
     title: &'static str,
-    url: &'static str,
     category: &'static str,
+    sources: &'static [Endpoint],
 }
 
 #[cfg(target_os = "windows")]
@@ -31,30 +38,71 @@ const CATALOG: &[Entry] = &[
     Entry {
         aliases: &["google", "chrome", "google chrome", "google chrome browser"],
         title: "Google Chrome",
-        // The enterprise MSI is the complete offline installer. It is not a
-        // bootstrapper and not a driver, so it is the browser itself.
-        url: "https://dl.google.com/tag/s/dl/chrome/install/googlechromestandaloneenterprise64.msi",
         category: "app",
+        sources: &[
+            // The enterprise MSI is the complete offline installer. It is not
+            // a bootstrapper and not a driver, so it is the browser itself.
+            Endpoint {
+                url: "https://dl.google.com/tag/s/dl/chrome/install/googlechromestandaloneenterprise64.msi",
+                label: "64-bit MSI",
+            },
+            Endpoint {
+                url: "https://dl.google.com/tag/s/dl/chrome/install/googlechromestandaloneenterprise.msi",
+                label: "32-bit MSI",
+            },
+        ],
     },
     Entry {
         aliases: &["firefox", "mozilla firefox", "mozilla"],
         title: "Firefox",
-        // Redirects to the current Firefox Setup .exe.
-        url: "https://download.mozilla.org/?product=firefox-latest-ssl&os=win64&lang=en-US",
         category: "app",
+        sources: &[
+            Endpoint {
+                // Redirects to the current Firefox Setup .exe.
+                url: "https://download.mozilla.org/?product=firefox-latest-ssl&os=win64&lang=en-US",
+                label: "64-bit installer",
+            },
+            Endpoint {
+                url: "https://download.mozilla.org/?product=firefox-latest-ssl&os=win&lang=en-US",
+                label: "32-bit installer",
+            },
+        ],
     },
     Entry {
         aliases: &["telegram", "telegram desktop", "telegram messenger"],
         title: "Telegram Desktop",
-        // Redirects to the current Telegram Desktop .exe.
-        url: "https://telegram.org/dl/desktop/win64",
         category: "app",
+        sources: &[
+            Endpoint {
+                // Redirects to the current Telegram Desktop .exe.
+                url: "https://telegram.org/dl/desktop/win64",
+                label: "64-bit installer",
+            },
+            Endpoint {
+                url: "https://telegram.org/dl/desktop/win64_portable",
+                label: "64-bit portable",
+            },
+            Endpoint {
+                // The 32-bit portable build also runs on 64-bit Windows.
+                url: "https://telegram.org/dl/desktop/win_portable",
+                label: "32-bit portable",
+            },
+        ],
     },
     Entry {
         aliases: &["7zip", "7-zip", "seven zip"],
         title: "7-Zip",
-        url: "https://www.7-zip.org/a/7z2409-x64.exe",
         category: "app",
+        sources: &[
+            Endpoint {
+                url: "https://www.7-zip.org/a/7z2409-x64.exe",
+                label: "64-bit installer",
+            },
+            Endpoint {
+                url: "https://www.7-zip.org/a/7z2409.exe",
+                label: "32-bit installer",
+            },
+        ],
     },
 ];
 
@@ -136,22 +184,28 @@ impl SearchProvider for OfficialProvider {
             return Ok(Vec::new());
         };
 
-        Ok(vec![SearchResult {
-            id: format!("official-{}", words(entry.title).join("-")),
-            title: entry.title.into(),
-            url: entry.url.into(),
-            source: "Official".into(),
-            category: entry.category.into(),
-            size: None,
-            seeders: None,
-            risk: assess_risk(entry.title, entry.url, "Official"),
-            description: None,
-            thumbnail: None,
-            score: 0.0,
-            trust: TrustLevel::Official,
-            fork: false,
-            rating: 5,
-        }])
+        let slug = words(entry.title).join("-");
+        Ok(entry
+            .sources
+            .iter()
+            .enumerate()
+            .map(|(index, endpoint)| SearchResult {
+                id: format!("official-{slug}-{index}"),
+                title: entry.title.into(),
+                url: endpoint.url.into(),
+                source: "Official".into(),
+                category: entry.category.into(),
+                size: None,
+                seeders: None,
+                risk: assess_risk(entry.title, endpoint.url, "Official"),
+                description: Some(endpoint.label.into()),
+                thumbnail: None,
+                score: 0.0,
+                trust: TrustLevel::Official,
+                fork: false,
+                rating: 5,
+            })
+            .collect())
     }
 }
 
@@ -168,6 +222,17 @@ mod tests {
         );
         assert_eq!(find_entry("chrome").map(|e| e.title), Some("Google Chrome"));
         assert_eq!(find_entry("firefox").map(|e| e.title), Some("Firefox"));
+    }
+
+    #[test]
+    fn every_product_offers_more_than_one_official_source() {
+        for entry in CATALOG {
+            assert!(
+                entry.sources.len() >= 2,
+                "{} should have several official downloads",
+                entry.title
+            );
+        }
     }
 
     #[test]

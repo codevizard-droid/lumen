@@ -64,7 +64,7 @@ impl SearchProvider for ArchiveProvider {
 
     async fn search(&self, query: &str, client: &Client) -> Result<Vec<SearchResult>, String> {
         let url = format!(
-            "https://archive.org/advancedsearch.php?q={}&fl[]=identifier&fl[]=title&fl[]=mediatype&fl[]=downloads&fl[]=description&fl[]=creator&rows=20&output=json",
+            "https://archive.org/advancedsearch.php?q={}&fl[]=identifier&fl[]=title&fl[]=mediatype&fl[]=downloads&fl[]=description&fl[]=creator&rows=40&output=json",
             urlencoding::encode(query)
         );
 

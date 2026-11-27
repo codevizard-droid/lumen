@@ -42,6 +42,19 @@ function groupHint(group: FileGroup): string | null {
   return null;
 }
 
+// A short label that tells apart several downloads of the same product:
+// "64-bit MSI" for a vendor endpoint, or the asset file name for GitHub.
+function sourceDetail(source: SourceOption): string | null {
+  const detail = source.description?.trim();
+  if (!detail) {
+    return null;
+  }
+  if (source.source === "Official") {
+    return detail;
+  }
+  return /\.[a-z0-9]{2,6}$/i.test(detail) ? detail : null;
+}
+
 export function SourceDialog({ group, onClose, onSelect, resolvingId }: Props) {
   const sources = group?.sources ?? [];
   const hint = group ? groupHint(group) : null;
@@ -99,6 +112,7 @@ export function SourceDialog({ group, onClose, onSelect, resolvingId }: Props) {
                 {sources.map((source) => {
                   const isTorrent = source.source === "Torrent";
                   const resolving = resolvingId === source.id;
+                  const detail = sourceDetail(source);
                   return (
                     <div
                       key={source.id}
@@ -147,9 +161,18 @@ export function SourceDialog({ group, onClose, onSelect, resolvingId }: Props) {
                             </span>
                           )}
                         </div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-muted">
-                          {source.size != null && <span>{formatBytes(source.size)}</span>}
-                          {source.seeders != null && <span>{source.seeders} seeders</span>}
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted">
+                          {detail && (
+                            <span className="max-w-full truncate" title={detail}>
+                              {detail}
+                            </span>
+                          )}
+                          {source.size != null && (
+                            <span className="shrink-0">{formatBytes(source.size)}</span>
+                          )}
+                          {source.seeders != null && (
+                            <span className="shrink-0">{source.seeders} seeders</span>
+                          )}
                         </div>
                       </div>
 

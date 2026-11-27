@@ -110,6 +110,11 @@ Adopt **file-first aggregation**.
    `firefox`, `telegram`, `7-zip`) to the vendor's own installer endpoint. These
    sources are `Official` and are used only when the cleaned query equals an
    alias, so `google` resolves to Chrome while `google earth` does not.
+4b. **One source per file, not per page.** GitHub release pages are expanded
+   into their individual assets, so a tile can offer Windows, macOS and Linux
+   builds separately. Drivers, debug symbols, checksums and other build
+   artefacts are filtered out. Vendor entries list 64-bit and 32-bit installers
+   when the vendor publishes both.
 5. **Trust levels.** The backend exposes a `TrustLevel` enum:
    - `Official` — the author's website, the author's GitHub, Winget, Flathub,
      Homebrew, or a Chocolatey package maintained by the author.
