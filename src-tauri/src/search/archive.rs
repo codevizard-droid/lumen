@@ -1,5 +1,5 @@
 use super::SearchProvider;
-use crate::models::SearchResult;
+use crate::models::{SearchResult, TrustLevel};
 use async_trait::async_trait;
 use reqwest::Client;
 use serde::Deserialize;
@@ -64,7 +64,7 @@ impl SearchProvider for ArchiveProvider {
 
     async fn search(&self, query: &str, client: &Client) -> Result<Vec<SearchResult>, String> {
         let url = format!(
-            "https://archive.org/advancedsearch.php?q={}&fl[]=identifier&fl[]=title&fl[]=mediatype&fl[]=downloads&fl[]=description&fl[]=creator&rows=20&output=json",
+            "https://archive.org/advancedsearch.php?q={}&fl[]=identifier&fl[]=title&fl[]=mediatype&fl[]=downloads&fl[]=description&fl[]=creator&rows=40&output=json",
             urlencoding::encode(query)
         );
 
@@ -109,6 +109,9 @@ impl SearchProvider for ArchiveProvider {
                         doc.identifier
                     )),
                     score: 0.0,
+                    trust: TrustLevel::Verified,
+                    fork: false,
+                    rating: 3,
                 }
             })
             .collect())

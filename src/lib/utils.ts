@@ -40,11 +40,37 @@ export async function copyToClipboard(text: string): Promise<boolean> {
 }
 
 export const sourceStyles: Record<string, string> = {
+  Official: "bg-green/10 text-green border-green/20",
   GitHub: "bg-blue/10 text-blue border-blue/20",
   "Archive.org": "bg-green/10 text-green border-green/20",
   Torrent: "bg-yellow/10 text-yellow border-yellow/20",
   Web: "bg-purple/10 text-purple border-purple/20",
 };
+
+export const sourceLabels: Record<string, string> = {
+  Official: "Official site",
+  GitHub: "GitHub",
+  "Archive.org": "Archive.org",
+  Torrent: "Torrent",
+  Web: "Web file",
+};
+
+export const trustLabels: Record<string, string> = {
+  official: "Official",
+  verified: "Verified",
+  community: "Community",
+};
+
+export const trustStyles: Record<string, string> = {
+  official: "bg-green/10 text-green border-green/20",
+  verified: "bg-blue/10 text-blue border-blue/20",
+  community: "bg-yellow/10 text-yellow border-yellow/20",
+};
+
+export function ratingStars(rating: number): string {
+  const full = Math.max(0, Math.min(5, Math.round(rating)));
+  return "★".repeat(full) + "☆".repeat(5 - full);
+}
 
 export const riskStyles: Record<string, string> = {
   safe: "bg-green/10 text-green border-green/20",
@@ -53,7 +79,7 @@ export const riskStyles: Record<string, string> = {
 };
 
 export const riskLabels: Record<string, string> = {
-  safe: "Verified source",
+  safe: "No known warnings",
   caution: "Use caution",
   danger: "Potentially unsafe",
 };

@@ -50,7 +50,7 @@ function Assert-Command([string]$Name, [string]$Hint) {
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 Push-Location $repoRoot
 try {
-    Write-Host "Lumen — Windows build" -ForegroundColor Magenta
+    Write-Host "Lumen - Windows build" -ForegroundColor Magenta
     Write-Host "Repository: $repoRoot"
 
     Write-Step 'Checking toolchain'

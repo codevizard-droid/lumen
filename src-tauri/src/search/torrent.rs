@@ -1,5 +1,5 @@
 use super::SearchProvider;
-use crate::models::SearchResult;
+use crate::models::{SearchResult, TrustLevel};
 use async_trait::async_trait;
 use reqwest::Client;
 use serde::Deserialize;
@@ -72,6 +72,9 @@ impl SearchProvider for TorrentProvider {
                     )),
                     thumbnail: None,
                     score: 0.0,
+                    trust: TrustLevel::Community,
+                    fork: false,
+                    rating: 2,
                 }
             })
             .collect())

@@ -1,0 +1,441 @@
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  Download,
+  FolderOpen,
+  HardDrive,
+  Loader2,
+  Save,
+  SlidersHorizontal,
+  Upload,
+  X,
+} from "lucide-react";
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
+import { cn } from "../lib/utils";
+
+interface Settings {
+  download_dir: string;
+  concurrent_downloads: number;
+  theme: string;
+  language: string;
+  auto_open_downloads: boolean;
+}
+
+interface Props {
+  isOpen: boolean;
+  onClose: () => void;
+  currentDownloadDir: string;
+  onDownloadDirChange: (dir: string) => void;
+}
+
+export function SettingsDialog({
+  isOpen,
+  onClose,
+  currentDownloadDir,
+  onDownloadDirChange,
+}: Props) {
+  const [settings, setSettings] = useState<Settings>({
+    download_dir: currentDownloadDir,
+    concurrent_downloads: 3,
+    theme: "system",
+    language: "en",
+    auto_open_downloads: false,
+  });
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      loadSettings();
+    }
+  }, [isOpen]);
+
+  const loadSettings = async () => {
+    setLoading(true);
+    try {
+      const keys = ["download_dir", "concurrent_downloads", "theme", "language", "auto_open_downloads"] as const;
+      for (const key of keys) {
+        const value = await invoke<string | null>("db_get_setting", { key });
+        if (value !== null) {
+          setSettings((prev) => ({
+            ...prev,
+            [key]: key === "concurrent_downloads" ? parseInt(value, 10) :
+                   key === "auto_open_downloads" ? value === "true" : value,
+          }));
+        }
+      }
+      // Also load download dir from default_download_dir command
+      const defaultDir = await invoke<string>("default_download_dir");
+      setSettings((prev) => ({ ...prev, download_dir: defaultDir || prev.download_dir }));
+    } catch (e) {
+      console.error("Failed to load settings:", e);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      const entries: [string, string][] = [
+        ["download_dir", settings.download_dir],
+        ["concurrent_downloads", String(settings.concurrent_downloads)],
+        ["theme", settings.theme],
+        ["language", settings.language],
+        ["auto_open_downloads", String(settings.auto_open_downloads)],
+      ];
+      
+      for (const [key, value] of entries) {
+        await invoke("db_set_setting", { key, value });
+      }
+
+      // Also update the download dir in the downloader
+      await invoke("downloader::set_download_dir", { dir: settings.download_dir });
+      
+      onDownloadDirChange(settings.download_dir);
+      setMessage({ type: "success", text: "Settings saved" });
+    } catch (e) {
+      setMessage({ type: "error", text: String(e) });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSelectFolder = async () => {
+    try {
+      const dir = await openDialog({
+        directory: true,
+        title: "Select download folder",
+        defaultPath: settings.download_dir || undefined,
+      });
+      if (dir) {
+        setSettings((prev) => ({ ...prev, download_dir: dir }));
+      }
+    } catch (e) {
+      console.error("Failed to select folder:", e);
+    }
+  };
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      // Get all settings from database
+      const allSettings = await invoke<Record<string, string>>("db_get_all_settings");
+      
+      const exportData = {
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        settings: allSettings,
+      };
+      
+      const fileName = `lumen-settings-${new Date().toISOString().split("T")[0]}.json`;
+      
+      const filePath = await saveDialog({
+        defaultPath: fileName,
+        filters: [{ name: "JSON", extensions: ["json"] }],
+      });
+      
+      if (filePath) {
+        // We need to write the file - use invoke to write via backend
+        await invoke("write_file", { path: filePath, content: JSON.stringify(exportData, null, 2) });
+        setMessage({ type: "success", text: "Settings exported" });
+      }
+    } catch (e) {
+      setMessage({ type: "error", text: String(e) });
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleImport = async () => {
+    setImporting(true);
+    try {
+      const filePath = await openDialog({
+        filters: [{ name: "JSON", extensions: ["json"] }],
+        title: "Import settings",
+      });
+      
+      if (!filePath) return;
+      
+      const content = await invoke<string>("read_file", { path: filePath });
+      const data = JSON.parse(content);
+      
+      if (!data.settings || typeof data.settings !== "object") {
+        throw new Error("Invalid settings file format");
+      }
+      
+      // Apply imported settings
+      for (const [key, value] of Object.entries(data.settings)) {
+        await invoke("db_set_setting", { key, value: String(value) });
+      }
+      
+      // Reload settings
+      await loadSettings();
+      onDownloadDirChange(data.settings.download_dir || "");
+      
+      setMessage({ type: "success", text: "Settings imported" });
+    } catch (e) {
+      setMessage({ type: "error", text: String(e) });
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handleReset = async () => {
+    setSettings({
+      download_dir: "",
+      concurrent_downloads: 3,
+      theme: "system",
+      language: "en",
+      auto_open_downloads: false,
+    });
+  };
+
+  if (!isOpen) return null;
+
+  return (
+    <AnimatePresence>
+      <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={onClose}
+          className="absolute inset-0 bg-black/65 backdrop-blur-sm"
+        />
+        <motion.div
+          initial={{ opacity: 0, scale: 0.95, y: 16 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.96, y: 8 }}
+          transition={{ type: "spring", stiffness: 320, damping: 28 }}
+          className="relative flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-white/10 bg-surface-2 shadow-2xl shadow-black/60"
+        >
+          {/* Header */}
+          <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-4">
+            <div className="flex items-center gap-2">
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/[0.06] bg-surface/50">
+                <SlidersHorizontal className="h-5 w-5 text-purple" />
+              </div>
+              <h3 className="text-base font-semibold text-text">Settings</h3>
+            </div>
+            <button
+              onClick={onClose}
+              className="rounded-lg p-1.5 text-muted transition-colors hover:bg-white/5 hover:text-text"
+              aria-label="Close"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          {/* Content */}
+          <div className="thin-scroll flex-1 overflow-y-auto p-5 space-y-6">
+            {message && (
+              <motion.div
+                initial={{ opacity: 0, y: -10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className={cn(
+                  "rounded-xl border p-3 text-sm flex items-center gap-2",
+                  message.type === "success"
+                    ? "border-green/30 bg-green/10 text-green"
+                    : "border-red/30 bg-red/10 text-red"
+                )}
+              >
+                {message.text}
+              </motion.div>
+            )}
+
+            {/* Download Directory */}
+            <div className="space-y-3">
+              <label className="flex items-center justify-between text-sm">
+                <span className="font-medium text-text">Download Directory</span>
+                <span className="text-[11px] text-muted">
+                  {settings.download_dir || "System default"}
+                </span>
+              </label>
+              <div className="flex items-center gap-2">
+                <div className="flex-1 rounded-xl border border-white/[0.06] bg-surface/50 px-3 py-2 text-sm text-text truncate">
+                  {settings.download_dir || "System default (~/Downloads/Lumen)"}
+                </div>
+                <button
+                  onClick={handleSelectFolder}
+                  disabled={loading || saving}
+                  className="flex items-center gap-1.5 rounded-xl border border-white/10 px-3 py-2 text-sm font-medium text-muted transition-colors hover:bg-white/5 hover:text-text"
+                >
+                  <FolderOpen className="h-4 w-4" />
+                  Browse
+                </button>
+              </div>
+              <p className="text-[11px] text-muted">
+                Files will be saved to this folder. Leave empty to use system default.
+              </p>
+            </div>
+
+            {/* Concurrent Downloads */}
+            <div className="space-y-3">
+              <label className="flex items-center justify-between text-sm">
+                <span className="font-medium text-text">Concurrent Downloads</span>
+                <span className="text-[11px] text-muted">{settings.concurrent_downloads}</span>
+              </label>
+              <input
+                type="range"
+                min="1"
+                max="8"
+                value={settings.concurrent_downloads}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  setSettings((prev) => ({ ...prev, concurrent_downloads: val }));
+                  // Apply immediately to backend
+                  invoke("downloader::set_concurrency", { limit: val }).catch(console.error);
+                }}
+                className="w-full accent-purple"
+              />
+              <p className="text-[11px] text-muted">
+                Maximum number of simultaneous downloads. Higher values may use more bandwidth.
+              </p>
+            </div>
+
+            {/* Theme */}
+            <div className="space-y-3">
+              <label className="text-sm font-medium text-text">Theme</label>
+              <div className="flex gap-2">
+                {["system", "dark", "light"].map((theme) => (
+                  <button
+                    key={theme}
+                    onClick={() => setSettings((prev) => ({ ...prev, theme }))}
+                    className={cn(
+                      "flex-1 rounded-xl border px-3 py-2 text-sm font-medium transition-colors",
+                      settings.theme === theme
+                        ? "border-purple bg-purple/10 text-purple"
+                        : "border-white/[0.06] bg-surface/50 text-text hover:bg-white/5"
+                    )}
+                  >
+                    {theme.charAt(0).toUpperCase() + theme.slice(1)}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Language */}
+            <div className="space-y-3">
+              <label className="text-sm font-medium text-text">Language</label>
+              <select
+                value={settings.language}
+                onChange={(e) => setSettings((prev) => ({ ...prev, language: e.target.value }))}
+                className="w-full rounded-xl border border-white/10 bg-surface/50 px-3 py-2 text-sm text-text"
+              >
+                <option value="en">English</option>
+                <option value="uk">Ukrainian</option>
+                <option value="ru">Russian</option>
+              </select>
+            </div>
+
+            {/* Auto-open downloads */}
+            <div className="space-y-3">
+              <label className="flex items-center justify-between text-sm">
+                <span className="font-medium text-text">Auto-open Downloads Folder</span>
+                <button
+                  onClick={() => setSettings((prev) => ({ ...prev, auto_open_downloads: !prev.auto_open_downloads }))}
+                  className={cn(
+                    "relative h-6 w-11 rounded-full transition-colors",
+                    settings.auto_open_downloads
+                      ? "bg-purple"
+                      : "bg-white/10"
+                  )}
+                >
+                  <motion.div
+                    animate={{ x: settings.auto_open_downloads ? 22 : 2 }}
+                    className="absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow"
+                    transition={{ type: "spring", stiffness: 320, damping: 28 }}
+                  />
+                </button>
+              </label>
+              <p className="text-[11px] text-muted">
+                Automatically open the downloads folder when a download completes.
+              </p>
+            </div>
+
+            {/* Danger zone */}
+            <div className="pt-4 border-t border-white/[0.06] space-y-3">
+              <h4 className="text-sm font-medium text-red">Danger Zone</h4>
+              <button
+                onClick={handleReset}
+                className="w-full flex items-center justify-center gap-2 rounded-xl border border-red/30 bg-red/10 px-4 py-2 text-sm font-medium text-red transition-colors hover:bg-red/20"
+              >
+                <HardDrive className="h-4 w-4" />
+                Reset All Settings
+              </button>
+              <p className="text-[11px] text-muted text-center">
+                This will reset all settings to their defaults. Download history and tasks are not affected.
+              </p>
+            </div>
+          </div>
+
+          {/* Actions */}
+          <div className="flex items-center justify-between border-t border-white/[0.06] px-5 py-4">
+            <div className="flex items-center gap-2">
+              <button
+                onClick={handleExport}
+                disabled={exporting || loading || saving}
+                className="flex items-center gap-1.5 rounded-xl border border-white/10 px-4 py-2 text-sm font-medium text-muted transition-colors hover:bg-white/5 hover:text-text disabled:opacity-50 disabled:cursor-not-allowed"
+                title="Export settings to JSON"
+              >
+                {exporting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <>
+                    <Download className="h-4 w-4" />
+                    Export
+                  </>
+                )}
+              </button>
+              <button
+                onClick={handleImport}
+                disabled={importing || loading || saving}
+                className="flex items-center gap-1.5 rounded-xl border border-white/10 px-4 py-2 text-sm font-medium text-muted transition-colors hover:bg-white/5 hover:text-text disabled:opacity-50 disabled:cursor-not-allowed"
+                title="Import settings from JSON"
+              >
+                {importing ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <>
+                    <Upload className="h-4 w-4" />
+                    Import
+                  </>
+                )}
+              </button>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={onClose}
+                className="flex items-center gap-1.5 rounded-xl border border-white/10 px-4 py-2 text-sm font-medium text-muted transition-colors hover:bg-white/5 hover:text-text"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleSave}
+                disabled={saving}
+                className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-purple/90 to-blue/90 px-4 py-2 text-sm font-medium text-bg shadow-md shadow-purple/10 hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {saving ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Saving...
+                  </>
+                ) : (
+                  <>
+                    <Save className="h-4 w-4" />
+                    Save Settings
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </motion.div>
+      </div>
+    </AnimatePresence>
+  );
+}

@@ -1,17 +1,20 @@
-use crate::models::DownloadTask;
+use crate::antivirus::AntivirusScanner;
+use crate::models::{DownloadTask, ResolvedArtifact};
 use futures_util::StreamExt;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::AsyncWriteExt;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Semaphore};
 
 #[derive(Clone)]
 pub struct DownloadManager {
     pub tasks: Arc<Mutex<HashMap<String, DownloadTask>>>,
     pub cancels: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
+    pub queue: Arc<Mutex<VecDeque<String>>>, // task IDs in order
+    pub semaphore: Arc<Mutex<Arc<Semaphore>>>, // dynamically changeable concurrency limit
 }
 
 impl DownloadManager {
@@ -19,7 +22,18 @@ impl DownloadManager {
         Self {
             tasks: Arc::new(Mutex::new(HashMap::new())),
             cancels: Arc::new(Mutex::new(HashMap::new())),
+            queue: Arc::new(Mutex::new(VecDeque::new())),
+            semaphore: Arc::new(Mutex::new(Arc::new(Semaphore::new(3)))), // default 3 concurrent
         }
+    }
+
+    pub async fn set_concurrency(&self, limit: usize) {
+        let mut sem = self.semaphore.lock().await;
+        *sem = Arc::new(Semaphore::new(limit));
+    }
+
+    pub async fn get_semaphore(&self) -> Arc<Semaphore> {
+        self.semaphore.lock().await.clone()
     }
 }
 
@@ -68,6 +82,11 @@ async fn update_task(
             0.0
         };
         let _ = app.emit("download-progress", task.clone());
+        
+        // Persist to database
+        if let Some(db) = app.try_state::<crate::db::Database>() {
+            let _ = db.update_task_progress(id, downloaded, total, speed, status, task.progress).await;
+        }
     }
 }
 
@@ -75,28 +94,46 @@ async fn set_error(manager: &DownloadManager, app: &AppHandle, id: &str, error: 
     let mut tasks = manager.tasks.lock().await;
     if let Some(task) = tasks.get_mut(id) {
         task.status = "failed".into();
-        task.error = Some(error);
+        task.error = Some(error.clone());
         task.speed = 0.0;
         let _ = app.emit("download-progress", task.clone());
     }
+    
+    // Persist to database
+    if let Some(db) = app.try_state::<crate::db::Database>() {
+        let _ = db.mark_task_failed(id, &error).await;
+    }
 }
 
-async fn download_file(
-    app: AppHandle,
-    manager: DownloadManager,
-    id: String,
-    url: String,
-    path: PathBuf,
-    cancel: Arc<AtomicBool>,
-) {
+/// Download to a `.part` file, then atomic rename on completion.
+/// Returns Ok(()) on success, Err(String) on failure.
+async fn download_file_once(
+    app: &AppHandle,
+    manager: &DownloadManager,
+    id: &str,
+    url: &str,
+    final_path: &PathBuf,
+    cancel: &Arc<AtomicBool>,
+) -> Result<(u64, u64), String> {
     let client = http_client();
 
-    let existing = tokio::fs::metadata(&path)
+    // Determine paths
+    let part_path = final_path.with_extension(
+        final_path.extension().map_or("part".to_string(), |e| format!("{}.part", e.to_string_lossy()))
+    );
+    // If the file already has .part extension, just use .part.part to avoid confusion
+    let part_path = if part_path.extension().map_or(false, |e| e == "part") {
+        final_path.with_extension("part")
+    } else {
+        part_path
+    };
+
+    let existing = tokio::fs::metadata(&part_path)
         .await
         .map(|m| m.len())
         .unwrap_or(0);
 
-    let mut req = client.get(&url);
+    let mut req = client.get(url);
     if existing > 0 {
         req = req.header("Range", format!("bytes={}-", existing));
     }
@@ -104,26 +141,24 @@ async fn download_file(
     let resp = match req.send().await {
         Ok(r) => r,
         Err(e) => {
-            set_error(&manager, &app, &id, e.to_string()).await;
-            return;
+            return Err(e.to_string());
         }
     };
 
     if resp.status() == reqwest::StatusCode::RANGE_NOT_SATISFIABLE {
+        // Already complete
         let total = existing;
-        update_task(&app, &manager, &id, total, total, 0.0, "completed").await;
-        return;
+        update_task(app, manager, id, total, total, 0.0, "completed").await;
+        
+        // Atomic rename .part -> final
+        if part_path.exists() {
+            let _ = tokio::fs::rename(&part_path, final_path).await;
+        }
+        return Ok((total, total));
     }
 
     if !resp.status().is_success() && resp.status() != reqwest::StatusCode::PARTIAL_CONTENT {
-        set_error(
-            &manager,
-            &app,
-            &id,
-            format!("HTTP {}", resp.status()),
-        )
-        .await;
-        return;
+        return Err(format!("HTTP {}", resp.status()));
     }
 
     let total = if existing > 0 {
@@ -134,16 +169,20 @@ async fn download_file(
         resp.content_length().unwrap_or(0)
     };
 
+    // Create parent directory
+    if let Some(parent) = part_path.parent() {
+        let _ = tokio::fs::create_dir_all(parent).await;
+    }
+
     let mut file = match tokio::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(&path)
+        .open(&part_path)
         .await
     {
         Ok(f) => f,
         Err(e) => {
-            set_error(&manager, &app, &id, e.to_string()).await;
-            return;
+            return Err(e.to_string());
         }
     };
 
@@ -154,15 +193,14 @@ async fn download_file(
 
     while let Some(chunk) = stream.next().await {
         if cancel.load(Ordering::Relaxed) {
-            update_task(&app, &manager, &id, downloaded, total, 0.0, "paused").await;
-            return;
+            update_task(app, manager, id, downloaded, total, 0.0, "paused").await;
+            return Err("paused".into());
         }
 
         match chunk {
             Ok(bytes) => {
                 if let Err(e) = file.write_all(&bytes).await {
-                    set_error(&manager, &app, &id, e.to_string()).await;
-                    return;
+                    return Err(e.to_string());
                 }
                 downloaded += bytes.len() as u64;
 
@@ -174,9 +212,9 @@ async fn download_file(
                         0.0
                     };
                     update_task(
-                        &app,
-                        &manager,
-                        &id,
+                        app,
+                        manager,
+                        id,
                         downloaded,
                         total,
                         speed,
@@ -188,13 +226,151 @@ async fn download_file(
                 }
             }
             Err(e) => {
-                set_error(&manager, &app, &id, e.to_string()).await;
-                return;
+                return Err(e.to_string());
             }
         }
     }
 
-    update_task(&app, &manager, &id, downloaded, total, 0.0, "completed").await;
+    // Flush and fsync
+    let _ = file.flush().await;
+    let _ = file.sync_all().await;
+    drop(file);
+
+    // Atomic rename .part -> final
+    if let Err(e) = tokio::fs::rename(&part_path, final_path).await {
+        return Err(format!("Failed to finalize file: {}", e));
+    }
+
+    update_task(app, manager, id, downloaded, total, 0.0, "completed").await;
+    
+    // Mark as completed in database
+    if let Some(db) = app.try_state::<crate::db::Database>() {
+        let _ = db.mark_task_completed(id).await;
+        
+        // Trigger AV scan in background
+        let scanner = AntivirusScanner::new(db.inner().clone());
+        let final_path_clone = final_path.clone();
+        tokio::spawn(async move {
+            let result = scanner.scan_file(&final_path_clone).await;
+            tracing::debug!("AV scan result for {}: {:?}", final_path_clone.display(), result.result);
+        });
+    }
+    
+    Ok((downloaded, total))
+}
+
+async fn download_with_retry(
+    app: AppHandle,
+    manager: DownloadManager,
+    id: String,
+    url: String,
+    final_path: PathBuf,
+    cancel: Arc<AtomicBool>,
+) {
+    // Acquire semaphore for this download
+    let semaphore = manager.get_semaphore().await;
+    let _permit = semaphore.acquire_owned().await.expect("semaphore closed");
+    
+    let max_retries = 3;
+    let mut retry_count = 0;
+    
+    loop {
+        // Update retry count in task
+        {
+            let mut tasks = manager.tasks.lock().await;
+            if let Some(task) = tasks.get_mut(&id) {
+                task.retry_count = retry_count;
+            }
+        }
+        
+        let result = download_file_once(&app, &manager, &id, &url, &final_path, &cancel).await;
+        
+        match result {
+            Ok(_) => {
+                // Success - already marked completed by download_file_once
+                break;
+            }
+            Err(e) if e == "paused" => {
+                // Paused - don't retry, but release semaphore
+                break;
+            }
+            Err(e) => {
+                retry_count += 1;
+                if retry_count > max_retries {
+                    set_error(&manager, &app, &id, format!("Failed after {} retries: {}", max_retries, e)).await;
+                    break;
+                }
+                
+                // Update task with retry count
+                {
+                    let mut tasks = manager.tasks.lock().await;
+                    if let Some(task) = tasks.get_mut(&id) {
+                        task.retry_count = retry_count;
+                        task.status = "downloading".into();
+                        task.error = None;
+                    }
+                }
+                
+                // Exponential backoff: 500ms, 1s, 2s
+                let delay_ms = 500 * (2_u64.pow(retry_count - 1));
+                tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+                
+                // Continue loop for retry
+                continue;
+            }
+        }
+    }
+    
+    // Semaphore released here when _permit drops
+    // Process next in queue
+    process_queue(app, manager);
+}
+
+fn process_queue(app: AppHandle, manager: DownloadManager) {
+    let mgr = manager.clone();
+    let app_clone = app.clone();
+    
+    tokio::spawn(async move {
+        process_queue_inner(app_clone, mgr).await;
+    });
+}
+
+async fn process_queue_inner(app: AppHandle, manager: DownloadManager) {
+    loop {
+        let next_id = {
+            let mut queue = manager.queue.lock().await;
+            queue.pop_front()
+        };
+
+        let Some(id) = next_id else {
+            return; // Queue empty
+        };
+
+        let (url, final_path, cancel) = {
+            let mut tasks = manager.tasks.lock().await;
+            if let Some(task) = tasks.get_mut(&id) {
+                task.status = "downloading".into();
+                let cancel = manager.cancels.lock().await.get(&id).cloned();
+                (task.url.clone(), PathBuf::from(&task.path), cancel)
+            } else {
+                continue; // Task not found, process next
+            }
+        };
+
+        if let Some(cancel) = cancel {
+            let mgr = manager.clone();
+            let app_clone = app.clone();
+            let id_clone = id.clone();
+            let url_clone = url.clone();
+            let path_clone = final_path.clone();
+            let cancel_clone = cancel.clone();
+
+            tokio::spawn(async move {
+                download_with_retry(app_clone, mgr, id_clone, url_clone, path_clone, cancel_clone).await;
+            });
+        }
+        // If no cancel, continue loop to process next
+    }
 }
 
 #[tauri::command]
@@ -204,6 +380,7 @@ pub async fn start_download(
     url: String,
     title: String,
     save_dir: Option<String>,
+    artifact: ResolvedArtifact,
 ) -> Result<DownloadTask, String> {
     if url.starts_with("magnet:") {
         return Err(
@@ -222,22 +399,48 @@ pub async fn start_download(
         .map_err(|e| e.to_string())?;
 
     let safe_title = sanitize_filename::sanitize(&title);
-    let path = dir.join(&safe_title);
+    let final_path = dir.join(&safe_title);
+    
+    // Handle collision: if file exists, add (1), (2), etc.
+    let mut final_path = final_path;
+    let mut counter = 1;
+    while final_path.exists() {
+        let stem = final_path.file_stem().and_then(|s| s.to_str()).unwrap_or("file");
+        let ext = final_path.extension().and_then(|s| s.to_str()).unwrap_or("");
+        let new_name = if ext.is_empty() {
+            format!("{} ({})", stem, counter)
+        } else {
+            format!("{} ({}).{}", stem, counter, ext)
+        };
+        final_path = dir.join(new_name);
+        counter += 1;
+    }
 
+    let now = chrono::Utc::now();
     let task = DownloadTask {
         id: id.clone(),
         title: title.clone(),
         url: url.clone(),
-        total_bytes: 0,
+        total_bytes: artifact.size.unwrap_or(0),
         downloaded_bytes: 0,
-        status: "downloading".into(),
+        status: "queued".into(),
         speed: 0.0,
-        path: path.to_string_lossy().to_string(),
+        path: final_path.to_string_lossy().to_string(),
         error: None,
         progress: 0.0,
+        artifact: Some(artifact),
+        retry_count: 0,
+        created_at: Some(now),
+        completed_at: None,
     };
 
     manager.tasks.lock().await.insert(id.clone(), task.clone());
+    manager.queue.lock().await.push_back(id.clone());
+
+    // Save to database
+    if let Some(db) = app.try_state::<crate::db::Database>() {
+        let _ = db.save_download_task(&task).await;
+    }
 
     let cancel = Arc::new(AtomicBool::new(false));
     manager
@@ -248,11 +451,9 @@ pub async fn start_download(
 
     let mgr = manager.inner().clone();
     let app_clone = app.clone();
-    let id_clone = id.clone();
-
-    tokio::spawn(async move {
-        download_file(app_clone, mgr, id_clone, url, path, cancel).await;
-    });
+    
+    // Process queue
+    process_queue(app_clone, mgr);
 
     Ok(task)
 }
@@ -306,6 +507,7 @@ pub async fn resume_download(
         if let Some(task) = tasks.get_mut(&id) {
             task.status = "downloading".into();
             task.error = None;
+            task.retry_count = 0;
         }
     }
 
@@ -314,7 +516,7 @@ pub async fn resume_download(
     let id_clone = id.clone();
 
     tokio::spawn(async move {
-        download_file(app_clone, mgr, id_clone, url, path, cancel).await;
+        download_with_retry(app_clone, mgr, id_clone, url, path, cancel).await;
     });
 
     Ok(())
@@ -336,10 +538,82 @@ pub async fn cancel_download(
     if let Some(task) = tasks.get_mut(&id) {
         task.status = "cancelled".into();
         task.speed = 0.0;
-        let path = task.path.clone();
-        let _ = tokio::fs::remove_file(&path).await;
+        
+        // Remove .part file if exists
+        let part_path = PathBuf::from(&task.path).with_extension("part");
+        if part_path.exists() {
+            let _ = tokio::fs::remove_file(&part_path).await;
+        }
+        // Also check for the alternate .part extension
+        let part_path2 = PathBuf::from(&task.path).with_extension(
+            PathBuf::from(&task.path).extension().map_or("part".to_string(), |e| format!("{}.part", e.to_string_lossy()))
+        );
+        if part_path2.exists() && part_path2 != part_path {
+            let _ = tokio::fs::remove_file(&part_path2).await;
+        }
+        
         let _ = app.emit("download-progress", task.clone());
     }
+    
+    // Remove from queue if still queued
+    let mut queue = manager.queue.lock().await;
+    if let Some(pos) = queue.iter().position(|x| x == &id) {
+        queue.remove(pos);
+    }
+    
+    // Persist to database
+    if let Some(db) = app.try_state::<crate::db::Database>() {
+        let _ = db.mark_task_failed(&id, "Cancelled by user").await;
+    }
+    
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn retry_download(
+    app: AppHandle,
+    manager: tauri::State<'_, DownloadManager>,
+    id: String,
+) -> Result<(), String> {
+    let (url, _path) = {
+        let tasks = manager.tasks.lock().await;
+        let task = tasks.get(&id).ok_or("Task not found")?;
+        (task.url.clone(), PathBuf::from(&task.path))
+    };
+
+    if url.starts_with("magnet:") {
+        return Err("Magnet links are not supported yet".into());
+    }
+
+    let cancel = Arc::new(AtomicBool::new(false));
+    manager
+        .cancels
+        .lock()
+        .await
+        .insert(id.clone(), cancel.clone());
+
+    {
+        let mut tasks = manager.tasks.lock().await;
+        if let Some(task) = tasks.get_mut(&id) {
+            task.status = "queued".into();
+            task.error = None;
+            task.retry_count = 0;
+            task.downloaded_bytes = 0;
+            task.progress = 0.0;
+        }
+    }
+
+    manager.queue.lock().await.push_back(id.clone());
+    let mgr = manager.inner().clone();
+    let app_clone = app.clone();
+    
+    // Persist to database
+    if let Some(db) = app.try_state::<crate::db::Database>() {
+        let _ = db.update_task_progress(&id, 0, 0, 0.0, "queued", 0.0).await;
+    }
+    
+    process_queue(app_clone, mgr);
+
     Ok(())
 }
 
@@ -354,6 +628,21 @@ pub async fn get_downloads(
 #[tauri::command]
 pub fn default_download_dir() -> String {
     default_download_dir_path().to_string_lossy().to_string()
+}
+
+#[tauri::command]
+pub async fn set_download_dir(dir: String, app: tauri::AppHandle) -> Result<(), String> {
+    // Store the user's preferred download directory
+    let db = app.state::<crate::db::Database>();
+    db.set_setting("download_dir", &dir).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn set_concurrency(limit: usize, manager: tauri::State<'_, DownloadManager>, app: tauri::AppHandle) -> Result<(), String> {
+    manager.set_concurrency(limit).await;
+    // Also persist to settings
+    let db = app.state::<crate::db::Database>();
+    db.set_setting("concurrent_downloads", &limit.to_string()).await.map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -391,14 +680,14 @@ mod tests {
         )
         .await
         .expect("resolve should return a direct asset url");
-        assert!(url.starts_with("http"), "resolved url: {url}");
+        assert!(url.url.starts_with("http"), "resolved url: {}", url.url);
 
         let dir = default_download_dir_path();
         tokio::fs::create_dir_all(&dir).await.unwrap();
         let path = dir.join("lumen-download-selftest.bin");
 
         let client = http_client();
-        let resp = client.get(&url).send().await.expect("request failed");
+        let resp = client.get(&url.url).send().await.expect("request failed");
         assert!(resp.status().is_success(), "status {}", resp.status());
 
         let mut file = tokio::fs::File::create(&path).await.unwrap();

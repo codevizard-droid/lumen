@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import { AppWindow, FileText, Film, Globe, Magnet, Sparkles } from "lucide-react";
+import { AppWindow, Cpu, FileText, Film, Package, Sparkles } from "lucide-react";
 import { cn } from "../lib/utils";
 
 const categories = [
@@ -7,8 +7,8 @@ const categories = [
   { id: "app", label: "Apps", icon: AppWindow },
   { id: "document", label: "Documents", icon: FileText },
   { id: "media", label: "Media", icon: Film },
-  { id: "torrent", label: "Torrents", icon: Magnet },
-  { id: "web", label: "Web", icon: Globe },
+  { id: "other", label: "Other", icon: Package },
+  { id: "driver", label: "Drivers (HWID)", icon: Cpu, isSpecial: true },
 ];
 
 interface Props {
@@ -28,6 +28,7 @@ export function CategoryPills({ active, onChange }: Props) {
             onClick={() => onChange(cat.id)}
             className={cn(
               "relative flex items-center gap-2 rounded-full px-4 py-2 text-sm transition-colors duration-200",
+              cat.isSpecial && !isActive && "border border-purple/30 bg-purple/10 text-purple-300 hover:border-purple/50",
               isActive ? "text-bg" : "text-muted hover:text-text",
             )}
           >

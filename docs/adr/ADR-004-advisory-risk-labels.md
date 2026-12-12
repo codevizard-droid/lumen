@@ -27,13 +27,16 @@ The current implementation has serious inconsistencies:
 |---|---|---|
 | GitHub | Risk assessed on the repository name and HTML URL, **before** the release asset is resolved. | A repo whose latest release is an `.exe` is usually labelled `safe`. |
 | Archive.org | Hardcoded `safe`. | The resolved file can be an executable or a disk image. |
-| Web | `danger` if the page URL has a dangerous extension; otherwise `safe`. | The page URL is not the final artifact; direct files are rare. |
+| Web | `danger` if the direct file URL has a dangerous extension; otherwise `safe`. | Direct file links are Community sources; risk still depends on the final artifact. |
 | Torrent | Hardcoded `caution`. | A torrent containing an `.exe` is only `caution`, bypassing the modal. |
 
-In addition, the UI renders `safe` as **"Verified source"**, even though nothing
-was verified. That directly contradicts the project's honesty principle.
+The UI used to render `safe` as **"Verified source"**, even though nothing was
+verified. That contradicted the project's honesty principle and has been corrected
+to **"No known warnings"**.
 
-This ADR records the principle and defines the target policy for v0.2.
+This ADR records the risk principle. Source trust is a separate classification:
+`Official`, `Verified`, and `Community` (ADR-008). A `Verified` distributor can
+still deliver a dangerous executable, so trust never replaces the risk label.
 
 ## Goals
 
@@ -173,7 +176,8 @@ Rules:
 
 The principle is partially implemented, but the target matrix is **not**:
 
-- `safe` is rendered as "Verified source" (`src/lib/utils.ts`);
+- `safe` was rendered as "Verified source"; corrected in v0.2 (`riskLabels.safe`
+  is now "No known warnings");
 - GitHub risk is assessed before resolution;
 - Archive is hardcoded `safe`;
 - Torrent is hardcoded `caution`;
@@ -243,7 +247,7 @@ are privileged; they must own the final decision.
 
 ## Related ADRs
 
-- [ADR-002](ADR-002-resolver-first-browser-handoff.md) — resolution determines the final artifact.
+- [ADR-008](ADR-008-file-first-trust-levels.md) — resolution and source trust determine the final artifact.
 - [ADR-005](ADR-005-federated-providers.md) — source classes come from providers.
 - [ADR-006](ADR-006-http-only-downloads.md) — the downloader must enforce the final label.
 - Future verification policy ADR (not yet written).

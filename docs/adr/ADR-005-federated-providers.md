@@ -14,15 +14,16 @@ Lumen searches several heterogeneous sources:
 - the GitHub REST API (repositories, sorted by stars);
 - the Internet Archive advanced search API;
 - a public BitTorrent index (apibay);
-- DuckDuckGo HTML results (scraped).
+- DuckDuckGo HTML results (scraped), restricted to direct file links.
 
 Each source has a different schema, rate limit, failure mode, and legal posture.
 The product needs one ranked list, not four tabs. There is no backend, no central
 index, and no crawler.
 
 v0.1.0 implements a Rust `SearchProvider` trait, runs all providers concurrently,
-normalises their results into a `SearchResult` model, scores them locally, sorts,
-and truncates to 150. This ADR records the architecture and its costs.
+normalises their results into a `SearchResult` model, and scores them locally.
+ADR-008 adds file grouping and source trust levels on top of the same provider
+contract. This ADR records the provider architecture and its costs.
 
 ## Goals
 
@@ -132,20 +133,21 @@ pub trait SearchProvider: Send + Sync {
 
 - Providers are registered in `SearchEngine::new()`.
 - Each provider returns normalised `SearchResult` values with source, category,
-  size/seeders where available, description, thumbnail, and risk.
+  size/seeders where available, description, thumbnail, risk, trust level, and a
+  display rating.
 - The engine runs providers concurrently, discards failures (logging them),
-  scores every result locally, sorts by score, and truncates to a global cap.
-- The frontend invokes one `search` command and filters categories client-side in
-  v0.1.
+  scores every result locally, and groups the results into file-centric
+  `FileGroup` values (ADR-008).
+- The frontend invokes one `search` command and filters categories client-side.
 
 ### Current providers
 
-| Provider | Mechanism | Typical cap | Notes |
-|---|---|---|---|
-| GitHub | REST API, repositories sorted by stars | 15 | 60 requests/hour unauthenticated |
-| Archive.org | Advanced search API | 20 | Metadata only; resolution later |
-| Torrent | apibay JSON | index-dependent | Magnet links only; no download |
-| Web | DuckDuckGo HTML scraping | 15 | Brittle; terms-sensitive |
+| Provider | Mechanism | Typical cap | Trust | Notes |
+|---|---|---|---|---|
+| GitHub | REST API, repositories sorted by stars | 15 | Official | 60 requests/hour unauthenticated |
+| Archive.org | Advanced search API | 20 | Verified | Metadata only; resolution later |
+| Torrent | apibay JSON | index-dependent | Community | Magnet links only; no download |
+| Web | DuckDuckGo HTML scraping | 15 | Community | Direct file URLs only; HTML pages are discarded |
 
 ### Ranking
 
@@ -161,7 +163,7 @@ pub trait SearchProvider: Send + Sync {
 - No AI/LLM dependency for relevance.
 - No third-party plugins before a sandbox model exists.
 - No silent scraping beyond the reviewed providers.
-- No claim that the 150-result list is exhaustive.
+- No claim that the tile list is exhaustive.
 
 ## Rationale
 
@@ -193,8 +195,8 @@ architecture.
 - One provider can stall the whole search; there is no per-provider timeout yet.
 - Provider errors are logged to stderr and invisible to the user.
 - `category` is ignored by the backend; filtering is client-side and wastes quota.
-- No deduplication: the same artifact can appear from multiple sources.
-- No pagination or caching; the global cap is arbitrary.
+- Grouping is heuristic: it can merge different files or split the same file.
+- No pagination or caching; the source cap per group is arbitrary.
 - Ranking is uncalibrated across sources; a GitHub star count and a torrent
   seeder count are not comparable.
 - GitHub's unauthenticated limit is low; DDG scraping and apibay are fragile and
@@ -230,5 +232,5 @@ architecture.
 ## Related ADRs
 
 - [ADR-001](ADR-001-tauri-over-electron.md) — Rust backend and Tauri command boundary.
-- [ADR-002](ADR-002-resolver-first-browser-handoff.md) — what happens after a result is selected.
 - [ADR-004](ADR-004-advisory-risk-labels.md) — source classes used by risk labels.
+- [ADR-008](ADR-008-file-first-trust-levels.md) — file grouping, source trust levels, and no browser handoff.

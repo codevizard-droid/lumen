@@ -10,8 +10,8 @@ Superseded by: —
 ## Context
 
 Lumen is presented as a "search and download" app. Its search results include
-direct files (GitHub release assets, Archive.org files), web pages, and torrent
-magnet links.
+direct files (GitHub release assets, Archive.org files, direct file links) and
+torrent magnet links. HTML pages are not results (ADR-008).
 
 Implementing a BitTorrent client is a project of its own:
 
@@ -194,7 +194,7 @@ distribute content.
 
 ## Related ADRs
 
-- [ADR-002](ADR-002-resolver-first-browser-handoff.md) — magnets are handed off, pages go to the browser.
+- [ADR-008](ADR-008-file-first-trust-levels.md) — magnets are copied; pages are never opened.
 - [ADR-003](ADR-003-no-persistence-in-v0.1.md) — why download state is in memory.
 - [ADR-004](ADR-004-advisory-risk-labels.md) — risk enforcement for downloads.
 - [ADR-005](ADR-005-federated-providers.md) — the torrent provider that supplies magnets.

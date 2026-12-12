@@ -1,21 +1,66 @@
 use super::SearchProvider;
-use crate::models::SearchResult;
-use crate::security::assess_risk;
+use crate::models::{SearchResult, TrustLevel};
+use crate::resolver::is_direct_file;
 use async_trait::async_trait;
 use reqwest::Client;
 use scraper::{Html, Selector};
 
 pub struct WebProvider;
 
+fn category_for_url(url: &str) -> &'static str {
+    let path = url.to_lowercase();
+    if [".mp4", ".mkv", ".webm", ".avi", ".mov"]
+        .iter()
+        .any(|e| path.ends_with(e))
+    {
+        "video"
+    } else if [".mp3", ".flac", ".wav", ".ogg", ".m4a"]
+        .iter()
+        .any(|e| path.ends_with(e))
+    {
+        "audio"
+    } else if [".pdf", ".epub", ".txt", ".doc", ".docx"]
+        .iter()
+        .any(|e| path.ends_with(e))
+    {
+        "document"
+    } else if [
+        ".exe",
+        ".msi",
+        ".appimage",
+        ".deb",
+        ".rpm",
+        ".dmg",
+        ".pkg",
+        ".apk",
+        ".jar",
+        ".bin",
+        ".iso",
+        ".zip",
+        ".7z",
+        ".rar",
+        ".tgz",
+    ]
+    .iter()
+    .any(|e| path.ends_with(e))
+    {
+        "app"
+    } else {
+        "other"
+    }
+}
+
 fn extract_real_url(href: &str) -> String {
-    if let Some(pos) = href.find("uddg=") {
-        let encoded = &href[pos + 5..];
-        let end = encoded.find('&').unwrap_or(encoded.len());
-        if let Ok(decoded) = urlencoding::decode(&encoded[..end]) {
-            return decoded.to_string();
+    if let Some(rest) = href.strip_prefix("//duckduckgo.com/l/?uddg=") {
+        if let Some(encoded) = rest.split('&').next() {
+            if let Ok(decoded) = urlencoding::decode(encoded) {
+                return decoded.into_owned();
+            }
         }
     }
-    if href.starts_with("//") {
+    if href.starts_with("http://") || href.starts_with("https://") {
+        href.to_string()
+    } else if href.starts_with("//") {
         format!("https:{}", href)
     } else if href.starts_with('/') {
         format!("https://duckduckgo.com{}", href)
@@ -64,36 +109,43 @@ impl SearchProvider for WebProvider {
                 Some(l) => l,
                 None => continue,
             };
-            let title = link.text().collect::<Vec<_>>().join(" ").trim().to_string();
             let href = link.value().attr("href").unwrap_or("");
-            if title.is_empty() || href.is_empty() {
+            if href.is_empty() {
                 continue;
             }
             let url = extract_real_url(href);
+            if !is_direct_file(&url) {
+                continue;
+            }
+            // The tile for "google" is Google, not "vscode-setup": the query
+            // names the product and the file name names the source.
+            let title = query.to_string();
+            let category = category_for_url(&url).to_string();
             let description = element
                 .select(&snippet_sel)
                 .next()
                 .map(|s| s.text().collect::<Vec<_>>().join(" ").trim().to_string())
                 .unwrap_or_default();
 
-            let risk = assess_risk(&title, &url, "Web");
-
             results.push(SearchResult {
                 id: format!("web-{}", uuid::Uuid::new_v4()),
                 title,
                 url,
                 source: "Web".into(),
-                category: "web".into(),
+                category,
                 size: None,
                 seeders: None,
-                risk,
-                description: Some(description),
+                risk: "safe".into(),
+                description: (!description.is_empty()).then_some(description),
                 thumbnail: None,
                 score: 0.0,
+                trust: TrustLevel::Community,
+                fork: false,
+                rating: 2,
             });
         }
 
-        results.truncate(15);
+        results.truncate(30);
         Ok(results)
     }
 }
