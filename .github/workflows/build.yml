@@ -186,7 +186,7 @@ jobs:
           tag="${GITHUB_REF_NAME}"
           gh release view "$tag" --json assets --jq '.assets[].name' 2>/dev/null | while read -r name; do
             case "$name" in
-              *.deb|*.AppImage)
+              *.deb)
                 gh release delete-asset "$tag" "$name" --yes
                 ;;
             esac
@@ -222,24 +222,29 @@ jobs:
             | Платформа | Файли |
             | --- | --- |
             | Windows 10/11 (x64) | `Lumen_0.1.3_x64-setup.exe` (NSIS), `Lumen_0.1.3_x64_en-US.msi` |
-            | Linux (x86_64) | `Lumen_v0.1.3_linux_x86_64.tar.gz` (скрипти), `Lumen_0.1.3_amd64.AppImage` |
+            | Linux (x86_64) | `Lumen_v0.1.3_linux_x86_64.tar.gz` (бінарник + скрипти), `Lumen_0.1.3_amd64.AppImage` |
 
-            `tar.gz` — маленький архів із `install.sh`, `README.txt` та іконкою.
-            AppImage — окремий файл, він не всередині архіву.
+            `tar.gz` — повний набір без AppImage: автономний бінарник `lumen`,
+            `install.sh`, `uninstall.sh`, `README.txt` та `lumen.svg`.
+            AppImage — окремий портативний файл, його немає всередині архіву.
 
             Вихідний код — в архівах `Source code (zip)` / `Source code (tar.gz)` нижче.
 
             ### Встановлення
 
             - **Windows:** запустіть `setup.exe` (не потребує прав адміністратора) або `msi`.
-            - **Linux (Arch):**
+            - **Linux (Arch та інші):**
               ```bash
-              tar -xzf Lumen_v0.1.3_linux_x86_64.tar.gz   # інструкції + install.sh
-              chmod +x Lumen_0.1.3_amd64.AppImage
-              ./Lumen_0.1.3_amd64.AppImage                # запуск
-              # або встановити у систему:
-              ./install.sh
+              tar -xzf Lumen_v0.1.3_linux_x86_64.tar.gz
+              ./install.sh     # бінарник у ~/.local/bin, пункт меню, іконка
               ```
+
+            Портативний варіант через AppImage:
+              ```bash
+              chmod +x Lumen_0.1.3_amd64.AppImage && ./Lumen_0.1.3_amd64.AppImage
+              ```
+
+            Повне видалення (разом із даними застосунку): `./uninstall.sh`
 
             ### Цілісність файлів
 
