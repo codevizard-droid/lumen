@@ -5,9 +5,7 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 #[cfg(target_os = "linux")]
 use tokio::process::Command;
-#[cfg(target_os = "linux")]
-use tracing::debug;
-use tracing::warn;
+use tracing::{debug, warn};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AvEngineType {
