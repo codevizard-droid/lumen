@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   linux:
-    name: Linux (deb + AppImage)
+    name: Linux (AppImage + scripts)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -83,11 +83,11 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-    windows:
-      name: Windows (NSIS + MSI)
-      runs-on: windows-latest
-      steps:
-        - uses: actions/checkout@v7
+  windows:
+    name: Windows (NSIS + MSI)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
         with:
