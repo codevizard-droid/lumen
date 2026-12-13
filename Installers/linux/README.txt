@@ -1,74 +1,71 @@
-Lumen 0.1.2 — file-first search & download
-===========================================
+Lumen 0.1.3 — пошук і завантаження файлів
+==========================================
 
-Lumen finds files, not websites. Search for an app, document or media file and
-Lumen shows a few tiles; each tile lists the available sources ranked by trust
-(Official, Verified, Community). Downloads happen inside the app.
+Lumen шукає файли, а не сайти. Введіть назву програми, документа або
+медіафайлу — Lumen покаже кілька плиток, а в середині кожної — доступні
+джерела, відсортовані за довірою (Official → Verified → Community).
+Завантаження відбувається прямо у застосунку: прогрес, швидкість,
+пауза, продовження та скасування. Браузер не потрібен.
 
-CONTENTS
---------
-  lumen                        **Recommended** — standalone binary (≈21 MB, just works)
-  Lumen_0.1.2_amd64.AppImage   Portable AppImage (if built)
-  lumen_0.1.2_amd64.deb        Debian / Ubuntu package
-  Lumen-0.1.2-1.x86_64.rpm     Fedora / RHEL / openSUSE package
-  install.sh                   User-level installer (for lumen binary or AppImage)
-  lumen.svg                    Application icon
-  README.txt                   This file
+ВМІСТ
+----
+  lumen                        Рекомендовано — автономний бінарний файл
+                               (≈21 МБ, працює скрізь)
+  Lumen_0.1.3_amd64.AppImage   Портативний AppImage (окремий файл)
+  install.sh                   Інсталятор рівня користувача
+  uninstall.sh                 Повне видалення застосунку та його даних
+  lumen.svg                    Іконка застосунку
+  README.txt                   Цей файл
 
-INSTALL (Choose ONE)
--------------------
+ВСТАНОВЛЕННЯ (оберіть один варіант)
+-----------------------------------
 
-🟢 **Option 1: Standalone binary (recommended, works on ALL distros including Arch)**
+🟢 **Варіант 1: автономний бінарний файл (рекомендовано, працює на всіх
+дистрибутивах, включно з Arch)**
 
   ./install.sh
 
-  This installs the `lumen` binary to ~/.local/bin, creates a menu entry, and
-  adds the icon. No root, no dependencies except webkit2gtk-4.1 + GTK3
-  (already on most desktops).
+  Інсталятор скопіює `lumen` до `~/.local/bin`, створить пункт у меню
+  застосунків і додасть іконку. Без root, без залежностей, крім
+  webkit2gtk-4.1 та GTK3 (вони вже є на більшості робочих столів).
 
-  Or manually:
+  Або вручну:
 
   mkdir -p ~/.local/bin
   cp lumen ~/.local/bin/
-  # Optional: add menu entry
-  ./install.sh  # runs the desktop integration part only
+  ./install.sh   # виконає лише інтеграцію з робочим столом
 
-🟡 **Option 2: Debian / Ubuntu (.deb)**
+🟡 **Варіант 2: AppImage (портативний)**
 
-  sudo apt install ./lumen_0.1.2_amd64.deb
+  chmod +x Lumen_0.1.3_amd64.AppImage && ./Lumen_0.1.3_amd64.AppImage
 
-🟡 **Option 3: Fedora / RHEL / openSUSE (.rpm)**
+  Аби з'явився пункт у меню застосунків:
 
-  sudo dnf install ./Lumen-0.1.2-1.x86_64.rpm
-  # or: sudo zypper install ./Lumen-0.1.2-1.x86_64.rpm
+  ./install.sh   # сам знайде AppImage
 
-🟡 **Option 4: AppImage (portable)**
-
-  chmod +x Lumen_0.1.2_amd64.AppImage
-  ./Lumen_0.1.2_amd64.AppImage
-
-  Or install for user menu:
-
-  ./install.sh  # auto-detects AppImage
-
-UNINSTALL
+ВИДАЛЕННЯ
 ---------
 
-# If installed via install.sh (Option 1 or 4):
+Повне видалення застосунку, пункту меню, іконки та даних (база даних,
+кеш, налаштування):
+
+  ./uninstall.sh
+
+Якщо потрібно видалити лише частину вручну:
+
   rm -f ~/.local/bin/lumen ~/.local/bin/lumen.AppImage \
         ~/.local/share/applications/lumen.desktop \
         ~/.local/share/icons/hicolor/scalable/apps/lumen.svg
+  rm -rf ~/.local/share/com.lumen.search
 
-# If installed via .deb:
-  sudo apt remove lumen
+Завантажені файли (~/Downloads/Lumen) зберігаються — видаліть їх самостійно,
+якщо вони більше не потрібні.
 
-# If installed via .rpm:
-  sudo dnf remove lumen
-
-NOTES
------
-- Requires webkit2gtk-4.1 and GTK3 (standard on GNOME, KDE, XFCE, etc.).
-- Downloads are saved to ~/Downloads/Lumen.
-- No browser is opened: only the file is downloaded.
-- The standalone `lumen` binary is fully self-contained (statically linked
-  except WebKitGTK/GLib system libs).
+ПРИМІТКИ
+--------
+- Потрібні webkit2gtk-4.1 та GTK3 (стандарт для GNOME, KDE, XFCE тощо).
+- Завантаження зберігаються в ~/Downloads/Lumen.
+- Браузер не відкривається: завантажується лише файл.
+- Автономний `lumen` містить усе, крім системних бібліотек WebKitGTK/GLib.
+- Центр драйверів (Linux) знаходить і встановлює пакети драйверів із
+  репозиторіїв дистрибутива; для встановлення потрібні права root.

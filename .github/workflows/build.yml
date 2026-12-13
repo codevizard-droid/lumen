@@ -62,7 +62,7 @@ jobs:
           mkdir -p release appimage-out
           # The tar.gz carries only the Arch install scripts and the icon:
           # the AppImage is a separate release asset, never inside the archive.
-          cp Installers/linux/README.txt Installers/linux/install.sh Installers/linux/lumen.svg release/
+          cp Installers/linux/README.txt Installers/linux/install.sh Installers/linux/uninstall.sh Installers/linux/lumen.svg release/
           ls -l release
           tar -czf Lumen_${{ github.ref_name }}_linux_x86_64.tar.gz -C release .
           # Stage the AppImage on its own, away from the tar source.

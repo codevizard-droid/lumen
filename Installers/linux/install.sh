@@ -3,7 +3,7 @@ set -euo pipefail
 
 APP_NAME="Lumen"
 BIN_NAME="lumen"
-VERSION="0.1.2"
+VERSION="0.1.3"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 BIN_DIR="${HOME}/.local/bin"
@@ -79,4 +79,7 @@ echo "Launch Lumen from your application menu, or run:"
 echo "  ${EXEC}"
 echo
 echo "To uninstall:"
+echo "  ./uninstall.sh            # у цій же теці"
+echo "  # або вручну:"
 echo "  rm -f ${EXEC} ${APP_DIR}/${BIN_NAME}.desktop ${ICON_DIR}/${BIN_NAME}.svg"
+echo "  rm -rf ~/.local/share/com.lumen.search"
