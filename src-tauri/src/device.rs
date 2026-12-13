@@ -115,7 +115,6 @@ fn parse_lspci_line(line: &str) -> Option<DeviceItem> {
         return None;
     }
     
-    let location = parts[0].trim();
     let rest = parts[1..].join(":").trim().to_string();
     
     // Extract vendor:device IDs

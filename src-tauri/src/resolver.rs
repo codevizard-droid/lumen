@@ -1,9 +1,7 @@
 use crate::models::ResolvedArtifact;
 use crate::security::assess_risk_final;
 use reqwest::Client;
-use scraper::{Html, Selector};
 use serde::Deserialize;
-use urlencoding;
 
 /// Extensions that Lumen is willing to treat as a direct file. Web search
 /// results that point at an HTML page are dropped; only these are allowed to
@@ -134,11 +132,6 @@ pub(crate) fn is_container_page(url: &str) -> bool {
 #[derive(Deserialize)]
 struct Release {
     assets: Vec<Asset>,
-}
-
-#[derive(Deserialize)]
-struct RepoInfo {
-    default_branch: String,
 }
 
 #[derive(Deserialize)]
@@ -357,7 +350,7 @@ async fn resolve_filehippo(client: &Client, url: &str) -> Result<(String, String
     Ok((url.to_string(), filename_from_url(url)))
 }
 
-async fn resolve_snapcraft(client: &Client, url: &str) -> Result<(String, String), String> {
+async fn resolve_snapcraft(_client: &Client, url: &str) -> Result<(String, String), String> {
     // Snapcraft - the URL is usually a direct .snap download or an install page
     if is_direct_file(url) {
         return Ok((url.to_string(), filename_from_url(url)));
@@ -377,7 +370,7 @@ async fn resolve_snapcraft(client: &Client, url: &str) -> Result<(String, String
     Ok((url.to_string(), filename_from_url(url)))
 }
 
-async fn resolve_microsoft_store(client: &Client, url: &str) -> Result<(String, String), String> {
+async fn resolve_microsoft_store(_client: &Client, url: &str) -> Result<(String, String), String> {
     // Microsoft Store URLs are ms-windows-store:// protocol links
     // These can't be directly downloaded - they launch the Store app
     // Return the URL as-is for the user to handle
@@ -414,7 +407,7 @@ async fn resolve_pypi(client: &Client, url: &str) -> Result<(String, String), St
     Ok((url.to_string(), filename_from_url(url)))
 }
 
-async fn resolve_npm(client: &Client, url: &str) -> Result<(String, String), String> {
+async fn resolve_npm(_client: &Client, url: &str) -> Result<(String, String), String> {
     // npm URLs are already direct .tgz tarball links
     if is_direct_file(url) {
         return Ok((url.to_string(), filename_from_url(url)));

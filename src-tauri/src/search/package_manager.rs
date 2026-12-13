@@ -27,6 +27,7 @@ struct WingetPackage {
 }
 
 #[derive(Deserialize)]
+#[allow(dead_code)]
 struct WingetInstaller {
     #[serde(rename = "InstallerUrl")]
     url: String,
@@ -39,12 +40,7 @@ struct WingetInstaller {
 }
 
 #[derive(Deserialize)]
-struct ScoopBucket {
-    #[serde(default)]
-    versions: Vec<String>,
-}
-
-#[derive(Deserialize)]
+#[allow(dead_code)]
 struct ChocolateyPackage {
     id: String,
     title: String,
@@ -57,6 +53,7 @@ struct ChocolateyPackage {
 }
 
 #[derive(Deserialize)]
+#[allow(dead_code)]
 struct FlatpakApp {
     #[serde(rename = "flatpakRef")]
     flatpak_ref: String,
@@ -153,6 +150,7 @@ impl PackageManagerProvider {
             items: Vec<GhRepo>,
         }
         #[derive(Deserialize)]
+        #[allow(dead_code)]
         struct GhRepo {
             full_name: String,
             html_url: String,

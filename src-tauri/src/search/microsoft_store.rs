@@ -14,6 +14,7 @@ struct StoreResponse {
 }
 
 #[derive(Deserialize, Default)]
+#[allow(dead_code)]
 struct StoreProduct {
     #[serde(rename = "productId")]
     product_id: String,
@@ -36,6 +37,7 @@ struct StoreProduct {
 }
 
 #[derive(Deserialize, Default)]
+#[allow(dead_code)]
 struct StoreImage {
     #[serde(default)]
     image_type: String,
@@ -44,6 +46,7 @@ struct StoreImage {
 }
 
 #[derive(Deserialize, Default)]
+#[allow(dead_code)]
 struct StoreDeveloper {
     #[serde(default)]
     name: String,

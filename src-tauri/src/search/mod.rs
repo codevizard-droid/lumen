@@ -150,7 +150,6 @@ impl SearchEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::GroupKind;
     use crate::security::assess_risk_provisional;
 
     /// Live smoke test against the real providers. Ignored by default so CI and

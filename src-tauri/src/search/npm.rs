@@ -20,6 +20,7 @@ struct NpmPackage {
 }
 
 #[derive(Deserialize, Default)]
+#[allow(dead_code)]
 struct NpmPackageInfo {
     name: String,
     #[serde(default)]
@@ -33,6 +34,7 @@ struct NpmPackageInfo {
 }
 
 #[derive(Deserialize, Default)]
+#[allow(dead_code)]
 struct NpmLinks {
     #[serde(default)]
     npm: String,

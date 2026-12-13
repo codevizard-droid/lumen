@@ -8,6 +8,7 @@ use tokio::process::Command;
 use tracing::{debug, warn};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
 pub enum AvEngineType {
     Defender,
     ClamAv,

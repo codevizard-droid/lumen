@@ -20,6 +20,7 @@ struct SnapcraftEmbedded {
 }
 
 #[derive(Deserialize)]
+#[allow(dead_code)]
 struct SnapcraftPackage {
     name: String,
     title: String,
@@ -48,6 +49,7 @@ struct SnapcraftPackage {
 }
 
 #[derive(Deserialize, Default)]
+#[allow(dead_code)]
 struct SnapcraftPublisher {
     #[serde(default)]
     display_name: String,

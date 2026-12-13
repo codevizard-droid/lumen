@@ -7,37 +7,6 @@ use urlencoding;
 
 pub struct PyPIProvider;
 
-#[derive(Deserialize, Default)]
-struct PyPIResponse {
-    #[serde(default)]
-    projects: Vec<PyPIProject>,
-}
-
-#[derive(Deserialize, Default)]
-struct PyPIProject {
-    name: String,
-    #[serde(default)]
-    version: String,
-    #[serde(default)]
-    summary: String,
-    #[serde(default)]
-    urls: Vec<PyPIUrl>,
-}
-
-#[derive(Deserialize, Default)]
-struct PyPIUrl {
-    #[serde(default)]
-    url: String,
-    #[serde(default)]
-    packagetype: String,
-    #[serde(default)]
-    python_version: String,
-    #[serde(default)]
-    size: u64,
-    #[serde(default)]
-    filename: String,
-}
-
 #[async_trait]
 impl SearchProvider for PyPIProvider {
     fn name(&self) -> &str {
@@ -85,6 +54,7 @@ impl SearchProvider for PyPIProvider {
         }
 
         #[derive(Deserialize)]
+        #[allow(dead_code)]
         struct PyPISearchProject {
             name: String,
             #[serde(default)]

@@ -8,6 +8,7 @@ use urlencoding;
 pub struct CratesIoProvider;
 
 #[derive(Deserialize)]
+#[allow(dead_code)]
 struct CratesResponse {
     #[serde(default)]
     crates: Vec<CrateInfo>,
@@ -16,12 +17,14 @@ struct CratesResponse {
 }
 
 #[derive(Deserialize, Default)]
+#[allow(dead_code)]
 struct CratesMeta {
     #[serde(default)]
     total: u64,
 }
 
 #[derive(Deserialize)]
+#[allow(dead_code)]
 struct CrateInfo {
     name: String,
     #[serde(default)]

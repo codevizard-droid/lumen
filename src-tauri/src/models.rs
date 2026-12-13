@@ -189,6 +189,7 @@ pub struct DownloadTask {
 
 /// Search history entry
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[allow(dead_code)]
 pub struct SearchHistoryEntry {
     pub id: i64,
     pub query: String,
@@ -199,6 +200,7 @@ pub struct SearchHistoryEntry {
 
 /// Setting key-value pair
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[allow(dead_code)]
 pub struct Setting {
     pub key: String,
     pub value: String,

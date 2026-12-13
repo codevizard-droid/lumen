@@ -36,7 +36,6 @@ impl SearchProvider for SourceForgeProvider {
         let result_sel = Selector::parse(".search-result-item").unwrap();
         let title_sel = Selector::parse(".search-result-title a").unwrap();
         let desc_sel = Selector::parse(".search-result-desc").unwrap();
-        let link_sel = Selector::parse("a[href*='/projects/']").unwrap();
 
         let mut results = Vec::new();
 

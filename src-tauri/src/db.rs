@@ -84,6 +84,7 @@ impl Database {
     }
     
     /// Get the underlying pool for direct queries
+    #[allow(dead_code)]
     pub fn pool(&self) -> &SqlitePool {
         &self.pool
     }
@@ -136,6 +137,7 @@ impl Database {
     }
     
     /// Get a download task by ID
+    #[allow(dead_code)]
     pub async fn get_download_task(&self, id: &str) -> DbResult<Option<DownloadTask>> {
         let row = sqlx::query(
             "SELECT id, title, url, total_bytes, downloaded_bytes, status, speed, path, error, progress, artifact, retry_count, created_at, completed_at FROM download_tasks WHERE id = ?"
@@ -175,6 +177,7 @@ impl Database {
     }
     
     /// Delete a download task
+    #[allow(dead_code)]
     pub async fn delete_download_task(&self, id: &str) -> DbResult<()> {
         sqlx::query("DELETE FROM download_tasks WHERE id = ?")
             .bind(id)
@@ -229,6 +232,7 @@ impl Database {
     // ===== Search History =====
     
     /// Save search query to history
+    #[allow(dead_code)]
     pub async fn save_search_history(&self, query: &str, category: Option<&str>, result_count: i64) -> DbResult<()> {
         sqlx::query(
             "INSERT INTO search_history (query, category, result_count, created_at) VALUES (?, ?, ?, ?)"
@@ -535,6 +539,7 @@ impl Database {
     }
 
     /// Get a torrent task by ID
+    #[allow(dead_code)]
     pub async fn get_torrent_task(&self, id: &str) -> DbResult<Option<TorrentTask>> {
         let row = sqlx::query(
             "SELECT * FROM torrent_tasks WHERE id = ?"
