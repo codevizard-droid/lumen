@@ -58,14 +58,16 @@ jobs:
 
       - name: Package Linux release archive
         run: |
-          mkdir -p release
-          # Copy installer scripts and assets (for Arch installation guide)
+          rm -rf release appimage-out
+          mkdir -p release appimage-out
+          # The tar.gz carries only the Arch install scripts and the icon:
+          # the AppImage is a separate release asset, never inside the archive.
           cp Installers/linux/README.txt Installers/linux/install.sh Installers/linux/lumen.svg release/
-          # Copy AppImage as a separate artifact, not packed into the .tar.gz
-          cp src-tauri/target/release/bundle/appimage/*.AppImage release/Lumen_${{ github.ref_name }}_linux_x86_64.AppImage || true
           ls -l release
-          # Create tar.gz WITHOUT the AppImage binary (smaller size)
-          tar -czf Lumen_${{ github.ref_name }}_linux_x86_64.tar.gz -C release . || true
+          tar -czf Lumen_${{ github.ref_name }}_linux_x86_64.tar.gz -C release .
+          # Stage the AppImage on its own, away from the tar source.
+          cp src-tauri/target/release/bundle/appimage/*.AppImage appimage-out/
+          ls -l appimage-out
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
@@ -79,7 +81,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: lumen-linux-appimage
-          path: src-tauri/target/release/bundle/appimage/*.AppImage
+          path: appimage-out/*.AppImage
           if-no-files-found: error
           retention-days: 30
 
@@ -218,8 +220,11 @@ jobs:
 
             | Платформа | Файли |
             | --- | --- |
-            | Windows 10/11 (x64) | `Lumen_${{ github.ref_name }}_x64-setup.exe` (NSIS), `Lumen_${{ github.ref_name }}_x64_en-US.msi` |
-            | Linux (x86_64) | `Lumen_${{ github.ref_name }}_linux_x86_64.tar.gz`, `Lumen_${{ github.ref_name }}_linux_x86_64.AppImage` |
+            | Windows 10/11 (x64) | `Lumen_0.1.3_x64-setup.exe` (NSIS), `Lumen_0.1.3_x64_en-US.msi` |
+            | Linux (x86_64) | `Lumen_v0.1.3_linux_x86_64.tar.gz` (скрипти), `Lumen_0.1.3_amd64.AppImage` |
+
+            `tar.gz` — маленький архів із `install.sh`, `README.txt` та іконкою.
+            AppImage — окремий файл, він не всередині архіву.
 
             Вихідний код — в архівах `Source code (zip)` / `Source code (tar.gz)` нижче.
 
@@ -228,11 +233,10 @@ jobs:
             - **Windows:** запустіть `setup.exe` (не потребує прав адміністратора) або `msi`.
             - **Linux (Arch):**
               ```bash
-              # Розпакуйте tar.gz з інструкціями
-              tar -xzf Lumen_${{ github.ref_name }}_linux_x86_64.tar.gz
-              # Запустіть AppImage безпосередньо або встановіть через install.sh
-              chmod +x Lumen_${{ github.ref_name }}_linux_x86_64.AppImage && ./Lumen_${{ github.ref_name }}_linux_x86_64.AppImage
-              # Або використайте install.sh для системних залежностей
+              tar -xzf Lumen_v0.1.3_linux_x86_64.tar.gz   # інструкції + install.sh
+              chmod +x Lumen_0.1.3_amd64.AppImage
+              ./Lumen_0.1.3_amd64.AppImage                # запуск
+              # або встановити у систему:
               ./install.sh
               ```
 
