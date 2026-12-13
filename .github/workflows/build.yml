@@ -84,10 +84,10 @@ jobs:
           retention-days: 30
 
     windows:
-    name: Windows (NSIS + MSI)
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v7
+      name: Windows (NSIS + MSI)
+      runs-on: windows-latest
+      steps:
+        - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
         with:
