@@ -40,7 +40,12 @@ sha2 = "0.10"
 hex = "0.4"
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows = { version = "0.60", features = ["Win32_Security_Cryptography", "Win32_System_Com", "Win32_System_Ole", "Win32_Foundation", "Win32_Security_WinTrust"] }
+# Only what antivirus.rs uses: COM (CoCreateInstance/CoInitializeEx) and
+# IAttachmentExecute from the Shell module. PCWSTR comes from windows::core.
+windows = { version = "0.60", features = [
+    "Win32_System_Com",
+    "Win32_UI_Shell",
+] }
 
 [profile.release]
 codegen-units = 1

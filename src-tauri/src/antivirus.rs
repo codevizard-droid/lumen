@@ -3,8 +3,11 @@ use crate::models::{AvCacheEntry, AvEngine, AvResult};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
+#[cfg(target_os = "linux")]
 use tokio::process::Command;
-use tracing::{debug, warn};
+#[cfg(target_os = "linux")]
+use tracing::debug;
+use tracing::warn;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AvEngineType {
@@ -72,7 +75,10 @@ impl AntivirusScanner {
 
     /// Save to cache
     async fn save_cache(&self, entry: &AvCacheEntry) -> Result<(), String> {
-        self.db.save_av_cache(entry).await.map_err(|e| e.to_string())
+        self.db
+            .save_av_cache(entry)
+            .await
+            .map_err(|e| e.to_string())
     }
 
     /// Scan a file, using cache if available
@@ -148,10 +154,9 @@ impl AntivirusScanner {
     /// Windows Defender scan via COM IAttachmentExecute
     #[cfg(target_os = "windows")]
     async fn scan_windows_defender(&self, path: &Path) -> ScanResult {
-        use windows::core::*;
-        use windows::Win32::Foundation::*;
         use windows::Win32::System::Com::*;
-        use windows::Win32::Security::WinTrust::*;
+        use windows::Win32::UI::Shell::{AttachmentServices, IAttachmentExecute};
+        use windows::core::*;
 
         let path_str = path.to_string_lossy().to_string();
         let wide_path: Vec<u16> = path_str.encode_utf16().chain(Some(0)).collect();
@@ -160,12 +165,10 @@ impl AntivirusScanner {
             // Initialize COM
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
 
-            // Create IAttachmentExecute
-            let attachment_execute: Option<IAttachmentExecute> = CoCreateInstance(
-                &CLSID_AttachmentExecute,
-                None,
-                CLSCTX_INPROC_SERVER,
-            ).ok();
+            // Create IAttachmentExecute. `AttachmentServices` is the class GUID;
+            // windows-rs 0.60 names it that way, not `CLSID_AttachmentExecute`.
+            let attachment_execute: Option<IAttachmentExecute> =
+                CoCreateInstance(&AttachmentServices, None, CLSCTX_INPROC_SERVER).ok();
 
             let Some(attach_exec) = attachment_execute else {
                 warn!("Failed to create IAttachmentExecute");
@@ -202,7 +205,9 @@ impl AntivirusScanner {
                     if code == HRESULT(0x00000001) {
                         ScanResult {
                             result: AvResult::Threat,
-                            threat_name: Some("Windows Defender policy violation / threat detected".into()),
+                            threat_name: Some(
+                                "Windows Defender policy violation / threat detected".into(),
+                            ),
                             engine: AvEngine::Defender,
                         }
                     } else {
@@ -297,14 +302,19 @@ impl AntivirusScanner {
 
 // Tauri commands
 #[tauri::command]
-pub async fn av_scan_file(path: String, db: tauri::State<'_, Database>) -> Result<ScanResult, String> {
+pub async fn av_scan_file(
+    path: String,
+    db: tauri::State<'_, Database>,
+) -> Result<ScanResult, String> {
     let scanner = AntivirusScanner::new(db.inner().clone());
     let result = scanner.scan_file(Path::new(&path)).await;
     Ok(result)
 }
 
 #[tauri::command]
-pub async fn av_get_cache_stats(db: tauri::State<'_, Database>) -> Result<serde_json::Value, String> {
+pub async fn av_get_cache_stats(
+    db: tauri::State<'_, Database>,
+) -> Result<serde_json::Value, String> {
     let stats = db.get_av_cache_stats().await.map_err(|e| e.to_string())?;
     Ok(stats)
 }
