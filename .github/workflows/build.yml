@@ -54,33 +54,36 @@ jobs:
         run: cargo test --lib
 
       - name: Build bundles
-        run: npm run tauri build -- --bundles deb,appimage
+        run: npm run tauri build -- --bundles appimage
 
       - name: Package Linux release archive
         run: |
           mkdir -p release
-          # Copy the raw binary (standalone, no dependencies except webkit2gtk/GTK3)
-          cp src-tauri/target/release/lumen release/lumen
-          # Copy AppImage if it was built successfully
-          cp src-tauri/target/release/bundle/appimage/*.AppImage release/ 2>/dev/null || true
-          # Copy deb package
-          cp src-tauri/target/release/bundle/deb/*.deb release/ 2>/dev/null || true
-          # Copy rpm package
-          cp src-tauri/target/release/bundle/rpm/*.rpm release/ 2>/dev/null || true
-          # Copy installer scripts and assets
+          # Copy installer scripts and assets (for Arch installation guide)
           cp Installers/linux/README.txt Installers/linux/install.sh Installers/linux/lumen.svg release/
+          # Copy AppImage as a separate artifact, not packed into the .tar.gz
+          cp src-tauri/target/release/bundle/appimage/*.AppImage release/Lumen_${{ github.ref_name }}_linux_x86_64.AppImage || true
           ls -l release
-          tar -czf Lumen_${{ github.ref_name }}_linux_x86_64.tar.gz -C release .
+          # Create tar.gz WITHOUT the AppImage binary (smaller size)
+          tar -czf Lumen_${{ github.ref_name }}_linux_x86_64.tar.gz -C release . || true
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: lumen-linux
+          name: lumen-linux-scripts
           path: Lumen_${{ github.ref_name }}_linux_x86_64.tar.gz
           if-no-files-found: error
           retention-days: 30
 
-  windows:
+      - name: Upload AppImage artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: lumen-linux-appimage
+          path: src-tauri/target/release/bundle/appimage/*.AppImage
+          if-no-files-found: error
+          retention-days: 30
+
+    windows:
     name: Windows (NSIS + MSI)
     runs-on: windows-latest
     steps:
@@ -216,19 +219,21 @@ jobs:
             | Платформа | Файли |
             | --- | --- |
             | Windows 10/11 (x64) | `Lumen_${{ github.ref_name }}_x64-setup.exe` (NSIS), `Lumen_${{ github.ref_name }}_x64_en-US.msi` |
-            | Linux (x86_64) | `Lumen_${{ github.ref_name }}_linux_x86_64.tar.gz` (містить `.AppImage` і `.deb`) |
+            | Linux (x86_64) | `Lumen_${{ github.ref_name }}_linux_x86_64.tar.gz`, `Lumen_${{ github.ref_name }}_linux_x86_64.AppImage` |
 
             Вихідний код — в архівах `Source code (zip)` / `Source code (tar.gz)` нижче.
 
             ### Встановлення
 
             - **Windows:** запустіть `setup.exe` (не потребує прав адміністратора) або `msi`.
-            - **Linux:**
+            - **Linux (Arch):**
               ```bash
+              # Розпакуйте tar.gz з інструкціями
               tar -xzf Lumen_${{ github.ref_name }}_linux_x86_64.tar.gz
-              sudo apt install ./lumen_${{ github.ref_name }}_amd64.deb   # Debian / Ubuntu
-              # або
-              chmod +x Lumen_${{ github.ref_name }}_amd64.AppImage && ./Lumen_${{ github.ref_name }}_amd64.AppImage
+              # Запустіть AppImage безпосередньо або встановіть через install.sh
+              chmod +x Lumen_${{ github.ref_name }}_linux_x86_64.AppImage && ./Lumen_${{ github.ref_name }}_linux_x86_64.AppImage
+              # Або використайте install.sh для системних залежностей
+              ./install.sh
               ```
 
             ### Цілісність файлів
