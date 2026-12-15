@@ -632,6 +632,12 @@ pub fn default_download_dir() -> String {
 
 #[tauri::command]
 pub async fn set_download_dir(dir: String, app: tauri::AppHandle) -> Result<(), String> {
+    // Ensure the directory exists
+    let path = PathBuf::from(&dir);
+    tokio::fs::create_dir_all(&path)
+        .await
+        .map_err(|e| format!("Failed to create download directory: {}", e))?;
+
     // Store the user's preferred download directory
     let db = app.state::<crate::db::Database>();
     db.set_setting("download_dir", &dir).await.map_err(|e| e.to_string())

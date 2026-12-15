@@ -17,19 +17,15 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import type { SearchResult } from "../lib/types";
-import {
-  cn,
-  formatBytes,
-  riskLabels,
-  riskStyles,
-  sourceStyles,
-} from "../lib/utils";
+import { cn, formatBytes, riskLabel, riskStyles, sourceStyles, sourceLabel } from "../lib/utils";
+import { type Language } from "../lib/i18n";
 
 interface Props {
   result: SearchResult;
   index: number;
   onAction: (result: SearchResult) => void;
   resolving: boolean;
+  lang: Language;
 }
 
 function CategoryIcon({ category, className }: { category: string; className?: string }) {
@@ -51,7 +47,7 @@ function CategoryIcon({ category, className }: { category: string; className?: s
   }
 }
 
-export function ResultCard({ result, index, onAction, resolving }: Props) {
+export function ResultCard({ result, index, onAction, resolving, lang }: Props) {
   const [imageError, setImageError] = useState(false);
   const isTorrent = result.source === "Torrent";
   const isWeb = result.source === "Web";
@@ -89,7 +85,7 @@ export function ResultCard({ result, index, onAction, resolving }: Props) {
                 sourceStyles[result.source] ?? "border-white/10 bg-white/5 text-muted",
               )}
             >
-              {result.source}
+              {sourceLabel(result.source, lang)}
             </span>
             {result.risk !== "safe" ? (
               <span
@@ -99,12 +95,12 @@ export function ResultCard({ result, index, onAction, resolving }: Props) {
                 )}
               >
                 <ShieldAlert className="h-3 w-3" />
-                {riskLabels[result.risk] ?? result.risk}
+                {riskLabel(result.risk, lang)}
               </span>
             ) : (
               <span className="flex items-center gap-1 text-[10px] text-green/80">
                 <ShieldCheck className="h-3 w-3" />
-                safe
+                {riskLabel("safe", lang)}
               </span>
             )}
           </div>

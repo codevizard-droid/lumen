@@ -2,14 +2,16 @@ import { motion, AnimatePresence } from "framer-motion";
 import { AlertTriangle, ChevronRight, Layers, ShieldCheck, ShieldAlert, CheckCircle2, Copy, FolderOpen, Search } from "lucide-react";
 import { useState, useEffect } from "react";
 import type { FileGroup, SourceOption } from "../lib/types";
-import { cn, ratingStars, trustLabels, trustStyles } from "../lib/utils";
+import { cn, ratingStars, trustLabel, trustStyles } from "../lib/utils";
 import { CategoryIcon } from "./CategoryIcon";
+import { type Language } from "../lib/i18n";
 
 interface Props {
   group: FileGroup;
   index: number;
   onOpen: () => void;
   featured?: boolean;
+  lang: Language;
 }
 
 // AV status icons
@@ -26,7 +28,7 @@ function AvStatusIcon({ status }: { status: string }) {
   }
 }
 
-export function FileTile({ group, index, onOpen, featured = false }: Props) {
+export function FileTile({ group, index, onOpen, featured = false, lang }: Props) {
   const [imageError, setImageError] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
   const best = group.sources[0];
@@ -123,7 +125,7 @@ export function FileTile({ group, index, onOpen, featured = false }: Props) {
               trustStyles[best.trust] ?? "border-white/10 bg-white/5 text-muted",
             )}
           >
-            {trustLabels[best.trust] ?? best.trust}
+            {trustLabel(best.trust, lang)}
           </span>
           <span className="tracking-tight text-yellow/90">{ratingStars(best.rating)}</span>
           <span>

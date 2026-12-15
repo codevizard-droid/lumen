@@ -1,22 +1,24 @@
 import { motion } from "framer-motion";
 import { AppWindow, Cpu, FileText, Film, Package, Sparkles } from "lucide-react";
 import { cn } from "../lib/utils";
+import { t, type Language } from "../lib/i18n";
 
 const categories = [
-  { id: "all", label: "All", icon: Sparkles },
-  { id: "app", label: "Apps", icon: AppWindow },
-  { id: "document", label: "Documents", icon: FileText },
-  { id: "media", label: "Media", icon: Film },
-  { id: "other", label: "Other", icon: Package },
-  { id: "driver", label: "Drivers (HWID)", icon: Cpu, isSpecial: true },
+  { id: "all", key: "cat.all", icon: Sparkles },
+  { id: "app", key: "cat.apps", icon: AppWindow },
+  { id: "document", key: "cat.documents", icon: FileText },
+  { id: "media", key: "cat.media", icon: Film },
+  { id: "other", key: "cat.archives", icon: Package },
+  { id: "driver", key: "cat.drivers", icon: Cpu, isSpecial: true },
 ];
 
 interface Props {
   active: string;
   onChange: (id: string) => void;
+  lang: Language;
 }
 
-export function CategoryPills({ active, onChange }: Props) {
+export function CategoryPills({ active, onChange, lang }: Props) {
   return (
     <div className="mx-auto mt-5 flex w-full max-w-3xl flex-wrap items-center justify-center gap-1.5">
       {categories.map((cat) => {
@@ -40,7 +42,7 @@ export function CategoryPills({ active, onChange }: Props) {
               />
             )}
             <Icon className="relative z-10 h-4 w-4" />
-            <span className="relative z-10 font-medium">{cat.label}</span>
+            <span className="relative z-10 font-medium">{t(cat.key, lang)}</span>
           </button>
         );
       })}

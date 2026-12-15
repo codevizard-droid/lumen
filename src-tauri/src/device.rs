@@ -18,6 +18,11 @@ impl DeviceScanner {
                     $isProb = ($d.ConfigManagerErrorCode -ne 0 -or $d.Status -ne "OK");
                     $hw = @($d.HardwareID);
                     if ($hw.Count -gt 0) {
+                        $drvVer = $null;
+                        try {
+                            $drv = Get-CimInstance Win32_PnPSignedDriver -Filter "DeviceID = '$($d.DeviceID)'" | Select-Object -First 1 DriverVersion;
+                            if ($drv) { $drvVer = $drv.DriverVersion }
+                        } catch {}
                         $res += [PSCustomObject]@{
                             name = if ($d.Name) { $d.Name } else { "Unknown Device" };
                             class = if ($d.PNPClass) { $d.PNPClass } else { "Other" };
@@ -25,6 +30,7 @@ impl DeviceScanner {
                             manufacturer = if ($d.Manufacturer) { $d.Manufacturer } else { "Unknown" };
                             is_problem = $isProb;
                             status = if ($d.Status) { $d.Status } else { "OK" };
+                            driver_version = if ($drvVer) { $drvVer } else { "N/A" };
                         }
                     }
                 }
@@ -160,6 +166,7 @@ fn parse_lspci_line(line: &str) -> Option<DeviceItem> {
         manufacturer: "Unknown".to_string(),
         is_problem: false,
         status: "OK".to_string(),
+        driver_version: "N/A".to_string(),
     })
 }
 
@@ -223,5 +230,6 @@ fn parse_lsusb_line(line: &str) -> Option<DeviceItem> {
         manufacturer: "Unknown".to_string(),
         is_problem: false,
         status: "OK".to_string(),
+        driver_version: "N/A".to_string(),
     })
 }

@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { AnimatePresence, motion } from "framer-motion";
-import { AlertCircle, Download, Search, Settings } from "lucide-react";
+import { AlertCircle, ArrowLeft, AppWindow, Cpu, Download, FileText, Film, Package, Search, Settings } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CategoryPills } from "./components/CategoryPills";
 import { DownloadDrawer } from "./components/DownloadDrawer";
@@ -16,7 +16,8 @@ import { SettingsDialog } from "./components/SettingsDialog";
 import { SourceDialog } from "./components/SourceDialog";
 import { TorrentDetailsDialog } from "./components/TorrentDetailsDialog";
 import type { DownloadTask, FileGroup, GroupKind, SourceOption, ResolvedArtifact, ProviderStatus, TorrentTask, TorrentDetails } from "./lib/types";
-import { copyToClipboard, cn } from "./lib/utils";
+import { copyToClipboard } from "./lib/utils";
+import { t, type Language } from "./lib/i18n";
 
 const VISIBLE_TILES = 6;
 
@@ -47,6 +48,7 @@ export default function App() {
   const [torrentDetails, setTorrentDetails] = useState<TorrentDetails | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [lang, setLang] = useState<Language>("uk");
   const [filters, setFilters] = useState<{
     minSize: number | null;
     maxSize: number | null;
@@ -72,6 +74,10 @@ export default function App() {
     invoke<DownloadTask[]>("get_downloads").then(setDownloads).catch(() => {});
     invoke<TorrentTask[]>("get_torrents").then(setTorrents).catch(() => {});
     invoke<string>("default_download_dir").then(setDownloadDir).catch(() => {});
+    // Load language setting
+    invoke<string | null>("db_get_setting", { key: "language" }).then((v) => {
+      if (v && (v === "en" || v === "uk" || v === "ru")) setLang(v as Language);
+    }).catch(() => {});
 
     const unlisten = listen<DownloadTask>("download-progress", (event) => {
       setDownloads((prev) => {
@@ -127,8 +133,6 @@ export default function App() {
     };
   }, []);
 
-  const [providerStatuses, setProviderStatuses] = useState<ProviderStatus[]>([]);
-
   const handleSearch = async () => {
     const q = query.trim();
     if (!q) return;
@@ -137,13 +141,11 @@ export default function App() {
     setSearched(true);
     setSelectedGroup(null);
     try {
-      const [data, statuses] = await invoke<[FileGroup[], ProviderStatus[]]>("search_with_status", { query: q, category: null });
+      const [data, _statuses] = await invoke<[FileGroup[], ProviderStatus[]]>("search_with_status", { query: q, category: null });
       setGroups(data);
-      setProviderStatuses(statuses);
     } catch (e) {
       setError(String(e));
       setGroups([]);
-      setProviderStatuses([]);
     } finally {
       setLoading(false);
     }
@@ -312,10 +314,10 @@ export default function App() {
     const visible = categoryGroups.slice(0, VISIBLE_TILES);
     const order: GroupKind[] = ["product", "similar", "extensions", "fork"];
     const labels: Record<GroupKind, string> = {
-      product: "Best match",
-      similar: "Similar products",
-      extensions: "Extensions & add-ons",
-      fork: "Forks",
+      product: t("group.product", lang),
+      similar: t("group.similar", lang),
+      extensions: t("group.extensions", lang),
+      fork: t("group.fork", lang),
     };
     return order
       .map((kind) => ({
@@ -418,40 +420,24 @@ export default function App() {
               onSearch={handleSearch}
               onSelectHistory={setQuery}
               loading={loading}
+              placeholder={t("search.placeholder", lang)}
+              lang={lang}
             />
-            <CategoryPills active={category} onChange={setCategory} />
+            <CategoryPills active={category} onChange={setCategory} lang={lang} />
           </>
         )}
 
-        {/* Provider Status Bar */}
-        {searched && providerStatuses.length > 0 && category !== "driver" && (
-          <div className="mx-auto mt-3 w-full max-w-5xl">
-            <div className="flex flex-wrap items-center gap-2 text-[11px]">
-              <span className="text-muted/60">Sources:</span>
-              {providerStatuses.map((status, idx) => (
-                <span
-                  key={idx}
-                  className={cn(
-                    "rounded-full border px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide",
-                    status.status === "ok" && "border-green/30 bg-green/10 text-green",
-                    status.status === "timeout" && "border-yellow/30 bg-yellow/10 text-yellow",
-                    status.status === "error" && "border-red/30 bg-red/10 text-red"
-                  )}
-                  title={status.error || `${status.result_count} results`}
-                >
-                  {status.name}
-                  {status.status !== "ok" && (
-                    <>
-                      <span className="ml-1">·</span>
-                      {status.status === "timeout" ? "Timeout" : "Error"}
-                    </>
-                  )}
-                  {status.status === "ok" && status.result_count > 0 && (
-                    <span className="ml-1 text-[9px] opacity-70">{status.result_count}</span>
-                  )}
-                </span>
-              ))}
-            </div>
+        {category === "driver" && (
+          <div className="mx-auto mt-3 w-full max-w-5xl flex items-center gap-4">
+            <button
+              onClick={() => setCategory("all")}
+              className="flex items-center gap-1.5 rounded-xl border border-white/[0.06] bg-surface/60 px-3 py-1.5 text-sm text-muted backdrop-blur-md transition-colors hover:border-white/10 hover:text-text"
+              aria-label={t("app.back", lang)}
+            >
+              <ArrowLeft className="h-4 w-4" />
+              <span className="hidden sm:inline">{t("app.back", lang)}</span>
+            </button>
+            <h2 className="text-sm font-medium text-text">{t("drivers.title", lang)}</h2>
           </div>
         )}
       </header>
@@ -499,23 +485,30 @@ export default function App() {
               transition={{ delay: 0.15 }}
               className="flex flex-col items-center justify-center py-24 text-center"
             >
-              <div className="relative mb-6 flex h-20 w-20 items-center justify-center rounded-3xl border border-white/[0.06] bg-gradient-to-br from-purple/10 via-blue/5 to-green/10">
-                <Search className="h-8 w-8 text-purple/70" />
-                <div className="absolute inset-0 -z-10 rounded-3xl bg-purple/10 blur-2xl" />
+              <div className="relative mb-8 flex h-24 w-24 items-center justify-center rounded-3xl border border-white/[0.06] bg-gradient-to-br from-purple/10 via-blue/5 to-green/10 shadow-[0_0_40px_-8px_rgba(196,167,231,0.4)]">
+                <Search className="h-10 w-10 text-purple/70" />
+                <div className="absolute inset-0 -z-10 rounded-3xl bg-purple/10 blur-3xl" />
               </div>
-              <h2 className="text-xl font-semibold text-text">Знайдіть файл, а не веб-сайт</h2>
+              <h2 className="text-xl font-semibold text-text">{t("app.subtitle", lang)}</h2>
               <p className="mt-2 max-w-md text-sm leading-relaxed text-muted">
-                Пошук програми, документа чи медіа-файлу. Lumen знаходить найкращі джерела
-                і завантажує файл прямо в додаток.
+                {t("app.subtitle_desc", lang)}
               </p>
-              <div className="mt-6 flex flex-wrap items-center justify-center gap-2 text-[11px] text-muted">
-                {["Official", "Verified", "Community"].map((level) => (
-                  <span
-                    key={level}
-                    className="rounded-full border border-white/[0.06] bg-surface/50 px-3 py-1"
+              <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+                {[
+                  { icon: AppWindow, label: t("cat.apps", lang) },
+                  { icon: FileText, label: t("cat.documents", lang) },
+                  { icon: Film, label: t("cat.media", lang) },
+                  { icon: Package, label: t("cat.archives", lang) },
+                  { icon: Cpu, label: t("cat.drivers", lang) },
+                ].map(({ icon: Icon, label }) => (
+                  <button
+                    key={label}
+                    onClick={() => setCategory(label.toLowerCase().includes("app") ? "app" : label.toLowerCase().includes("driver") ? "driver" : "all")}
+                    className="flex items-center gap-2 rounded-xl border border-white/[0.06] bg-surface/60 px-4 py-2 text-sm text-muted backdrop-blur-md transition-colors hover:border-purple/30 hover:text-purple hover:bg-purple/10"
                   >
-                    {level}
-                  </span>
+                    <Icon className="h-4 w-4" />
+                    <span className="hidden sm:inline">{label}</span>
+                  </button>
                 ))}
               </div>
             </motion.div>
@@ -526,9 +519,9 @@ export default function App() {
               <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-white/[0.06] bg-surface-2">
                 <Search className="h-7 w-7 text-muted" />
               </div>
-              <p className="text-sm font-medium text-text">No files found</p>
+              <p className="text-sm font-medium text-text">{t("app.no_results", lang)}</p>
               <p className="mt-1 max-w-sm text-xs text-muted">
-                Try a different file name, or switch to the All category.
+                {t("app.no_results_desc", lang)}
               </p>
             </div>
           )}
@@ -549,10 +542,10 @@ export default function App() {
               />
               <div className="mb-3 flex items-center justify-between">
                 <h2 className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">
-                  Results
+                  {t("app.results", lang)}
                 </h2>
                 <span className="text-[11px] text-muted">
-                  Showing {visibleFilteredCount} of {categoryGroups.length}
+                  {t("app.showing", lang, { count: visibleFilteredCount, total: categoryGroups.length })}
                 </span>
               </div>
               {filteredSections.map((section) => (
@@ -569,6 +562,7 @@ export default function App() {
                           index={index}
                           featured={section.kind === "product"}
                           onOpen={() => setSelectedGroup(group)}
+                          lang={lang}
                         />
                       ))}
                     </AnimatePresence>
@@ -603,6 +597,7 @@ export default function App() {
         onClose={() => setSelectedGroup(null)}
         onSelect={handleSourceAction}
         resolvingId={resolvingId}
+        lang={lang}
       />
 
       <RiskDialog
@@ -628,6 +623,7 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
         currentDownloadDir={downloadDir}
         onDownloadDirChange={setDownloadDir}
+        lang={lang}
       />
 
       <AnimatePresence>

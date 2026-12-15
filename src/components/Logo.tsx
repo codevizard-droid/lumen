@@ -1,5 +1,5 @@
-import { Sparkles } from "lucide-react";
 import { motion } from "framer-motion";
+import appLogo from "../../src-tauri/icons/icon.png";
 
 export function Logo() {
   return (
@@ -10,7 +10,11 @@ export function Logo() {
         transition={{ type: "spring", stiffness: 220, damping: 16 }}
         className="relative flex h-10 w-10 items-center justify-center rounded-2xl border border-white/10 bg-gradient-to-br from-purple/25 via-blue/15 to-green/15 shadow-[0_0_30px_-6px_rgba(196,167,231,0.55)]"
       >
-        <Sparkles className="h-5 w-5 text-purple" />
+        <img
+          src={appLogo}
+          alt="Lumen"
+          className="h-5 w-5 object-contain"
+        />
         <div className="absolute inset-0 -z-10 rounded-2xl bg-purple/20 blur-xl" />
       </motion.div>
       <div className="flex flex-col leading-none">

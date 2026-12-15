@@ -47,18 +47,18 @@ export const sourceStyles: Record<string, string> = {
   Web: "bg-purple/10 text-purple border-purple/20",
 };
 
-export const sourceLabels: Record<string, string> = {
-  Official: "Official site",
-  GitHub: "GitHub",
-  "Archive.org": "Archive.org",
-  Torrent: "Torrent",
-  Web: "Web file",
+export const sourceLabels: Record<string, Record<string, string>> = {
+  Official: { en: "Official site", uk: "Офіційний сайт", ru: "Официальный сайт" },
+  GitHub: { en: "GitHub", uk: "GitHub", ru: "GitHub" },
+  "Archive.org": { en: "Archive.org", uk: "Archive.org", ru: "Archive.org" },
+  Torrent: { en: "Torrent", uk: "Торрент", ru: "Торрент" },
+  Web: { en: "Web file", uk: "Файл з мережі", ru: "Файл из сети" },
 };
 
-export const trustLabels: Record<string, string> = {
-  official: "Official",
-  verified: "Verified",
-  community: "Community",
+export const trustLabels: Record<string, Record<string, string>> = {
+  official: { en: "Official", uk: "Офіційне", ru: "Официальное" },
+  verified: { en: "Verified", uk: "Перевірене", ru: "Проверенное" },
+  community: { en: "Community", uk: "Спільнота", ru: "Сообщество" },
 };
 
 export const trustStyles: Record<string, string> = {
@@ -78,8 +78,20 @@ export const riskStyles: Record<string, string> = {
   danger: "bg-red/10 text-red border-red/20",
 };
 
-export const riskLabels: Record<string, string> = {
-  safe: "No known warnings",
-  caution: "Use caution",
-  danger: "Potentially unsafe",
+export const riskLabels: Record<string, Record<string, string>> = {
+  safe: { en: "No known warnings", uk: "Немає відомих попереджень", ru: "Нет известных предупреждений" },
+  caution: { en: "Use caution", uk: "Будьте обережні", ru: "Будьте осторожны" },
+  danger: { en: "Potentially unsafe", uk: "Потенційно небезпечно", ru: "Потенциально небезопасно" },
 };
+
+export function sourceLabel(source: string, lang: string): string {
+  return sourceLabels[source]?.[lang] ?? sourceLabels[source]?.en ?? source;
+}
+
+export function trustLabel(trust: string, lang: string): string {
+  return trustLabels[trust]?.[lang] ?? trustLabels[trust]?.en ?? trust;
+}
+
+export function riskLabel(risk: string, lang: string): string {
+  return riskLabels[risk]?.[lang] ?? riskLabels[risk]?.en ?? risk;
+}

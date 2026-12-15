@@ -2,7 +2,7 @@ use super::SearchProvider;
 use crate::models::{SearchResult, TrustLevel};
 use async_trait::async_trait;
 use reqwest::Client;
-use serde::Deserialize;
+use scraper::{Html, Selector};
 use urlencoding;
 
 pub struct PyPIProvider;
@@ -14,14 +14,16 @@ impl SearchProvider for PyPIProvider {
     }
 
     async fn search(&self, query: &str, client: &Client) -> Result<Vec<SearchResult>, String> {
-        let url = format!(
-            "https://pypi.org/search/?q={}&page=1",
+        // PyPI has no public JSON search API; scrape the HTML search page for
+        // package names, then fetch each package's JSON metadata.
+        let search_url = format!(
+            "https://pypi.org/search/?q={}",
             urlencoding::encode(query)
         );
 
         let resp = client
-            .get(&url)
-            .header("Accept", "application/json")
+            .get(&search_url)
+            .header("Accept", "text/html")
             .send()
             .await
             .map_err(|e| e.to_string())?;
@@ -30,99 +32,112 @@ impl SearchProvider for PyPIProvider {
             return Ok(Vec::new());
         }
 
-        // PyPI search returns HTML, use the JSON API instead
-        let api_url = format!(
-            "https://pypi.org/search/?q={}&page=1&format=json",
-            urlencoding::encode(query)
-        );
+        let html = resp.text().await.map_err(|e| e.to_string())?;
+        let document = Html::parse_document(&html);
 
-        let resp = client
-            .get(&api_url)
-            .header("Accept", "application/json")
-            .send()
-            .await
+        let name_selector = Selector::parse("a.package-snippet .package-snippet__name")
             .map_err(|e| e.to_string())?;
 
-        if !resp.status().is_success() {
-            return Ok(Vec::new());
-        }
-
-        #[derive(Deserialize)]
-        struct PyPISearchResponse {
-            #[serde(default)]
-            projects: Vec<PyPISearchProject>,
-        }
-
-        #[derive(Deserialize)]
-        #[allow(dead_code)]
-        struct PyPISearchProject {
-            name: String,
-            #[serde(default)]
-            version: String,
-            #[serde(default)]
-            summary: String,
-        }
-
-        let data: PyPISearchResponse = resp.json().await.map_err(|e| e.to_string())?;
+        let names: Vec<String> = document
+            .select(&name_selector)
+            .filter_map(|el| el.text().next().map(|s| s.trim().to_string()))
+            .filter(|s| !s.is_empty())
+            .take(8)
+            .collect();
 
         let mut results = Vec::new();
-        
-        for project in data.projects.into_iter().take(15) {
-            // Get release files for this package
-            let release_url = format!("https://pypi.org/pypi/{}/json", project.name);
-            
-            if let Ok(resp) = client.get(&release_url).send().await {
-                if resp.status().is_success() {
-                    if let Ok(json) = resp.json::<serde_json::Value>().await {
-                        if let Some(releases) = json.get("releases").and_then(|r| r.as_object()) {
-                            // Get the latest version's wheel files
-                            if let Some(latest_version) = json.get("info").and_then(|i| i.get("version")).and_then(|v| v.as_str()) {
-                                if let Some(files) = releases.get(latest_version).and_then(|f| f.as_array()) {
-                                    for file in files.iter().take(5) {
-                                        if let (Some(url), Some(packagetype), Some(filename), Some(size)) = (
-                                            file.get("url").and_then(|u| u.as_str()),
-                                            file.get("packagetype").and_then(|p| p.as_str()),
-                                            file.get("filename").and_then(|f| f.as_str()),
-                                            file.get("size").and_then(|s| s.as_u64()),
-                                        ) {
-                                            // Only return wheel files (binary distributions)
-                                            if packagetype == "bdist_wheel" {
-                                                let desc = format!(
-                                                    "Python wheel · {} · v{} · {} · {} KB",
-                                                    filename,
-                                                    latest_version,
-                                                    packagetype,
-                                                    size / 1024
-                                                );
 
-                                                results.push(SearchResult {
-                                                    id: format!("pypi-{}-{}", project.name, filename),
-                                                    title: project.name.clone(),
-                                                    url: url.to_string(),
-                                                    source: "PyPI".into(),
-                                                    category: "app".into(),
-                                                    size: Some(size),
-                                                    seeders: None,
-                                                    risk: "safe".into(),
-                                                    description: Some(desc),
-                                                    thumbnail: None,
-                                                    score: 0.0,
-                                                    trust: TrustLevel::Official,
-                                                    fork: false,
-                                                    rating: 4,
-                                                });
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+        for name in names {
+            let pkg_url = format!("https://pypi.org/pypi/{}/json", urlencoding::encode(&name));
+            let pkg_resp = match client.get(&pkg_url).header("Accept", "application/json").send().await {
+                Ok(r) if r.status().is_success() => r,
+                _ => continue,
+            };
+
+            let json: serde_json::Value = match pkg_resp.json().await {
+                Ok(j) => j,
+                Err(_) => continue,
+            };
+
+            let latest_version = json
+                .get("info")
+                .and_then(|i| i.get("version"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+
+            if latest_version.is_empty() {
+                continue;
+            }
+
+            let summary = json
+                .get("info")
+                .and_then(|i| i.get("summary"))
+                .and_then(|s| s.as_str())
+                .unwrap_or("")
+                .to_string();
+
+            let files = json
+                .get("releases")
+                .and_then(|r| r.get(&latest_version))
+                .and_then(|f| f.as_array());
+
+            if let Some(files) = files {
+                for file in files.iter().take(6) {
+                    let url = match file.get("url").and_then(|u| u.as_str()) {
+                        Some(u) => u,
+                        None => continue,
+                    };
+                    let packagetype =
+                        file.get("packagetype").and_then(|p| p.as_str()).unwrap_or("");
+                    let filename = file
+                        .get("filename")
+                        .and_then(|f| f.as_str())
+                        .unwrap_or("");
+                    let size = file.get("size").and_then(|s| s.as_u64()).unwrap_or(0);
+
+                    // Only return wheel files (binary distributions) or source tarballs
+                    if packagetype != "bdist_wheel" && packagetype != "sdist" {
+                        continue;
                     }
+
+                    let desc = if summary.is_empty() {
+                        format!(
+                            "Python {} · v{} · {} KB",
+                            packagetype,
+                            latest_version,
+                            size / 1024
+                        )
+                    } else {
+                        format!(
+                            "{} · Python {} · v{} · {} KB",
+                            summary,
+                            packagetype,
+                            latest_version,
+                            size / 1024
+                        )
+                    };
+
+                    results.push(SearchResult {
+                        id: format!("pypi-{}-{}", name, filename),
+                        title: format!("{} ({})", name, latest_version),
+                        url: url.to_string(),
+                        source: "PyPI".into(),
+                        category: "app".into(),
+                        size: Some(size),
+                        seeders: None,
+                        risk: "safe".into(),
+                        description: Some(desc),
+                        thumbnail: None,
+                        score: 0.0,
+                        trust: TrustLevel::Official,
+                        fork: false,
+                        rating: 4,
+                    });
                 }
             }
         }
 
-        results.truncate(20);
         Ok(results)
     }
 }

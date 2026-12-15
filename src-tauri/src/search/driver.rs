@@ -11,6 +11,7 @@ pub struct DeviceItem {
     pub manufacturer: String,
     pub is_problem: bool,
     pub status: String,
+    pub driver_version: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

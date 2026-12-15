@@ -71,6 +71,7 @@ export interface DeviceItem {
   manufacturer: string;
   is_problem: boolean;
   status: string;
+  driver_version: string;
 }
 
 export interface DriverDetail {

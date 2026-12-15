@@ -13,6 +13,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { cn } from "../lib/utils";
+import { t, type Language } from "../lib/i18n";
 
 interface Settings {
   download_dir: string;
@@ -27,6 +28,7 @@ interface Props {
   onClose: () => void;
   currentDownloadDir: string;
   onDownloadDirChange: (dir: string) => void;
+  lang: Language;
 }
 
 export function SettingsDialog({
@@ -34,6 +36,7 @@ export function SettingsDialog({
   onClose,
   currentDownloadDir,
   onDownloadDirChange,
+  lang,
 }: Props) {
   const [settings, setSettings] = useState<Settings>({
     download_dir: currentDownloadDir,
@@ -57,10 +60,13 @@ export function SettingsDialog({
   const loadSettings = async () => {
     setLoading(true);
     try {
+      // Use batch get all settings for better performance
+      const allSettings = await invoke<Record<string, string>>("db_get_all_settings");
+      
       const keys = ["download_dir", "concurrent_downloads", "theme", "language", "auto_open_downloads"] as const;
       for (const key of keys) {
-        const value = await invoke<string | null>("db_get_setting", { key });
-        if (value !== null) {
+        const value = allSettings[key];
+        if (value !== undefined) {
           setSettings((prev) => ({
             ...prev,
             [key]: key === "concurrent_downloads" ? parseInt(value, 10) :
@@ -68,9 +74,11 @@ export function SettingsDialog({
           }));
         }
       }
-      // Also load download dir from default_download_dir command
-      const defaultDir = await invoke<string>("default_download_dir");
-      setSettings((prev) => ({ ...prev, download_dir: defaultDir || prev.download_dir }));
+      // Also load download dir from default_download_dir command if not set
+      if (!allSettings.download_dir) {
+        const defaultDir = await invoke<string>("default_download_dir");
+        setSettings((prev) => ({ ...prev, download_dir: defaultDir || prev.download_dir }));
+      }
     } catch (e) {
       console.error("Failed to load settings:", e);
     } finally {
@@ -97,9 +105,9 @@ export function SettingsDialog({
       await invoke("downloader::set_download_dir", { dir: settings.download_dir });
       
       onDownloadDirChange(settings.download_dir);
-      setMessage({ type: "success", text: "Settings saved" });
+      setMessage({ type: "success", text: t("settings.saved", lang) });
     } catch (e) {
-      setMessage({ type: "error", text: String(e) });
+      setMessage({ type: "error", text: t("settings.error_save", lang) });
     } finally {
       setSaving(false);
     }
@@ -109,7 +117,7 @@ export function SettingsDialog({
     try {
       const dir = await openDialog({
         directory: true,
-        title: "Select download folder",
+        title: t("settings.browse", lang),
         defaultPath: settings.download_dir || undefined,
       });
       if (dir) {
@@ -142,7 +150,7 @@ export function SettingsDialog({
       if (filePath) {
         // We need to write the file - use invoke to write via backend
         await invoke("write_file", { path: filePath, content: JSON.stringify(exportData, null, 2) });
-        setMessage({ type: "success", text: "Settings exported" });
+        setMessage({ type: "success", text: t("settings.saved", lang) });
       }
     } catch (e) {
       setMessage({ type: "error", text: String(e) });
@@ -156,7 +164,7 @@ export function SettingsDialog({
     try {
       const filePath = await openDialog({
         filters: [{ name: "JSON", extensions: ["json"] }],
-        title: "Import settings",
+        title: t("settings.import", lang),
       });
       
       if (!filePath) return;
@@ -177,7 +185,7 @@ export function SettingsDialog({
       await loadSettings();
       onDownloadDirChange(data.settings.download_dir || "");
       
-      setMessage({ type: "success", text: "Settings imported" });
+      setMessage({ type: "success", text: t("settings.saved", lang) });
     } catch (e) {
       setMessage({ type: "error", text: String(e) });
     } finally {
@@ -190,7 +198,7 @@ export function SettingsDialog({
       download_dir: "",
       concurrent_downloads: 3,
       theme: "system",
-      language: "en",
+      language: "uk",
       auto_open_downloads: false,
     });
   };
@@ -220,7 +228,7 @@ export function SettingsDialog({
               <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/[0.06] bg-surface/50">
                 <SlidersHorizontal className="h-5 w-5 text-purple" />
               </div>
-              <h3 className="text-base font-semibold text-text">Settings</h3>
+              <h3 className="text-base font-semibold text-text">{t("settings.title", lang)}</h3>
             </div>
             <button
               onClick={onClose}
@@ -251,14 +259,14 @@ export function SettingsDialog({
             {/* Download Directory */}
             <div className="space-y-3">
               <label className="flex items-center justify-between text-sm">
-                <span className="font-medium text-text">Download Directory</span>
+                <span className="font-medium text-text">{t("settings.download_dir", lang)}</span>
                 <span className="text-[11px] text-muted">
-                  {settings.download_dir || "System default"}
+                  {settings.download_dir || t("settings.download_dir_desc", lang)}
                 </span>
               </label>
               <div className="flex items-center gap-2">
                 <div className="flex-1 rounded-xl border border-white/[0.06] bg-surface/50 px-3 py-2 text-sm text-text truncate">
-                  {settings.download_dir || "System default (~/Downloads/Lumen)"}
+                  {settings.download_dir || t("settings.download_dir_desc", lang)}
                 </div>
                 <button
                   onClick={handleSelectFolder}
@@ -266,18 +274,18 @@ export function SettingsDialog({
                   className="flex items-center gap-1.5 rounded-xl border border-white/10 px-3 py-2 text-sm font-medium text-muted transition-colors hover:bg-white/5 hover:text-text"
                 >
                   <FolderOpen className="h-4 w-4" />
-                  Browse
+                  {t("settings.browse", lang)}
                 </button>
               </div>
               <p className="text-[11px] text-muted">
-                Files will be saved to this folder. Leave empty to use system default.
+                {t("settings.download_dir_desc", lang)}
               </p>
             </div>
 
             {/* Concurrent Downloads */}
             <div className="space-y-3">
               <label className="flex items-center justify-between text-sm">
-                <span className="font-medium text-text">Concurrent Downloads</span>
+                <span className="font-medium text-text">{t("settings.concurrent", lang)}</span>
                 <span className="text-[11px] text-muted">{settings.concurrent_downloads}</span>
               </label>
               <input
@@ -294,13 +302,13 @@ export function SettingsDialog({
                 className="w-full accent-purple"
               />
               <p className="text-[11px] text-muted">
-                Maximum number of simultaneous downloads. Higher values may use more bandwidth.
+                {t("settings.concurrent_desc", lang)}
               </p>
             </div>
 
             {/* Theme */}
             <div className="space-y-3">
-              <label className="text-sm font-medium text-text">Theme</label>
+              <label className="text-sm font-medium text-text">{t("settings.theme", lang)}</label>
               <div className="flex gap-2">
                 {["system", "dark", "light"].map((theme) => (
                   <button
@@ -321,22 +329,22 @@ export function SettingsDialog({
 
             {/* Language */}
             <div className="space-y-3">
-              <label className="text-sm font-medium text-text">Language</label>
+              <label className="text-sm font-medium text-text">{t("settings.language", lang)}</label>
               <select
                 value={settings.language}
-                onChange={(e) => setSettings((prev) => ({ ...prev, language: e.target.value }))}
+                onChange={(e) => setSettings((prev) => ({ ...prev, language: e.target.value as Language }))}
                 className="w-full rounded-xl border border-white/10 bg-surface/50 px-3 py-2 text-sm text-text"
               >
-                <option value="en">English</option>
-                <option value="uk">Ukrainian</option>
-                <option value="ru">Russian</option>
+                <option value="en">{t("lang.en", lang)}</option>
+                <option value="uk">{t("lang.uk", lang)}</option>
+                <option value="ru">{t("lang.ru", lang)}</option>
               </select>
             </div>
 
             {/* Auto-open downloads */}
             <div className="space-y-3">
               <label className="flex items-center justify-between text-sm">
-                <span className="font-medium text-text">Auto-open Downloads Folder</span>
+                <span className="font-medium text-text">{t("settings.auto_open", lang)}</span>
                 <button
                   onClick={() => setSettings((prev) => ({ ...prev, auto_open_downloads: !prev.auto_open_downloads }))}
                   className={cn(
@@ -354,22 +362,22 @@ export function SettingsDialog({
                 </button>
               </label>
               <p className="text-[11px] text-muted">
-                Automatically open the downloads folder when a download completes.
+                {t("settings.auto_open_desc", lang)}
               </p>
             </div>
 
             {/* Danger zone */}
             <div className="pt-4 border-t border-white/[0.06] space-y-3">
-              <h4 className="text-sm font-medium text-red">Danger Zone</h4>
+              <h4 className="text-sm font-medium text-red">{t("settings.reset", lang)}</h4>
               <button
                 onClick={handleReset}
                 className="w-full flex items-center justify-center gap-2 rounded-xl border border-red/30 bg-red/10 px-4 py-2 text-sm font-medium text-red transition-colors hover:bg-red/20"
               >
                 <HardDrive className="h-4 w-4" />
-                Reset All Settings
+                {t("settings.reset", lang)}
               </button>
               <p className="text-[11px] text-muted text-center">
-                This will reset all settings to their defaults. Download history and tasks are not affected.
+                {t("settings.reset_desc", lang)}
               </p>
             </div>
           </div>
@@ -381,14 +389,14 @@ export function SettingsDialog({
                 onClick={handleExport}
                 disabled={exporting || loading || saving}
                 className="flex items-center gap-1.5 rounded-xl border border-white/10 px-4 py-2 text-sm font-medium text-muted transition-colors hover:bg-white/5 hover:text-text disabled:opacity-50 disabled:cursor-not-allowed"
-                title="Export settings to JSON"
+                title={t("settings.export", lang)}
               >
                 {exporting ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
                   <>
                     <Download className="h-4 w-4" />
-                    Export
+                    {t("settings.export", lang)}
                   </>
                 )}
               </button>
@@ -396,14 +404,14 @@ export function SettingsDialog({
                 onClick={handleImport}
                 disabled={importing || loading || saving}
                 className="flex items-center gap-1.5 rounded-xl border border-white/10 px-4 py-2 text-sm font-medium text-muted transition-colors hover:bg-white/5 hover:text-text disabled:opacity-50 disabled:cursor-not-allowed"
-                title="Import settings from JSON"
+                title={t("settings.import", lang)}
               >
                 {importing ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
                   <>
                     <Upload className="h-4 w-4" />
-                    Import
+                    {t("settings.import", lang)}
                   </>
                 )}
               </button>
@@ -413,7 +421,7 @@ export function SettingsDialog({
                 onClick={onClose}
                 className="flex items-center gap-1.5 rounded-xl border border-white/10 px-4 py-2 text-sm font-medium text-muted transition-colors hover:bg-white/5 hover:text-text"
               >
-                Cancel
+                {t("app.cancel", lang)}
               </button>
               <button
                 onClick={handleSave}
@@ -423,12 +431,12 @@ export function SettingsDialog({
                 {saving ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    Saving...
+                    {t("app.save", lang)}...
                   </>
                 ) : (
                   <>
                     <Save className="h-4 w-4" />
-                    Save Settings
+                    {t("app.save", lang)}
                   </>
                 )}
               </button>

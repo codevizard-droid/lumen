@@ -14,13 +14,14 @@ import {
   cn,
   formatBytes,
   ratingStars,
-  riskLabels,
+  riskLabel,
   riskStyles,
-  sourceLabels,
-  trustLabels,
+  sourceLabel,
+  trustLabel,
   trustStyles,
 } from "../lib/utils";
 import { CategoryIcon } from "./CategoryIcon";
+import { t, type Language } from "../lib/i18n";
 
 // AV status icons
 function AvStatusIcon({ status, threatName }: { status: string; threatName?: string | null }) {
@@ -39,28 +40,20 @@ function AvStatusIcon({ status, threatName }: { status: string; threatName?: str
   );
 }
 
-interface Props {
-  group: FileGroup | null;
-  onClose: () => void;
-  onSelect: (source: SourceOption) => void;
-  resolvingId: string | null;
-}
-
-function groupHint(group: FileGroup): string | null {
+function groupHint(group: FileGroup, lang: Language): string | null {
   if (group.kind === "extensions") {
-    return group.parent ? `Add-on for ${group.parent}` : "Add-on";
+    return group.parent ? t("group.extensions", lang) + ` for ${group.parent}` : t("group.extensions", lang);
   }
   if (group.kind === "fork") {
-    return group.parent ? `Fork of ${group.parent}` : "Fork";
+    return group.parent ? t("group.fork", lang) + ` of ${group.parent}` : t("group.fork", lang);
   }
   if (group.kind === "similar") {
-    return "Similar product";
+    return t("group.similar", lang);
   }
   return null;
 }
 
 // A short label that tells apart several downloads of the same product:
-// "64-bit MSI" for a vendor endpoint, or the asset file name for GitHub.
 function sourceDetail(source: SourceOption): string | null {
   const detail = source.description?.trim();
   if (!detail) {
@@ -72,9 +65,17 @@ function sourceDetail(source: SourceOption): string | null {
   return /\.[a-z0-9]{2,6}$/i.test(detail) ? detail : null;
 }
 
-export function SourceDialog({ group, onClose, onSelect, resolvingId }: Props) {
+interface Props {
+  group: FileGroup | null;
+  onClose: () => void;
+  onSelect: (source: SourceOption) => void;
+  resolvingId: string | null;
+  lang: Language;
+}
+
+export function SourceDialog({ group, onClose, onSelect, resolvingId, lang }: Props) {
   const sources = group?.sources ?? [];
-  const hint = group ? groupHint(group) : null;
+  const hint = group ? groupHint(group, lang) : null;
 
   return (
     <AnimatePresence>
@@ -111,7 +112,7 @@ export function SourceDialog({ group, onClose, onSelect, resolvingId }: Props) {
               <button
                 onClick={onClose}
                 className="rounded-lg p-1.5 text-muted transition-colors hover:bg-white/5 hover:text-text"
-                aria-label="Close"
+                aria-label={t("app.close", lang)}
               >
                 <X className="h-4 w-4" />
               </button>
@@ -153,7 +154,7 @@ export function SourceDialog({ group, onClose, onSelect, resolvingId }: Props) {
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                           <span className="truncate text-sm font-medium text-text">
-                            {sourceLabels[source.source] ?? source.source}
+                            {sourceLabel(source.source, lang)}
                           </span>
                           <span
                             className={cn(
@@ -162,7 +163,7 @@ export function SourceDialog({ group, onClose, onSelect, resolvingId }: Props) {
                                 "border-white/10 bg-white/5 text-muted",
                             )}
                           >
-                            {trustLabels[source.trust] ?? source.trust}
+                            {trustLabel(source.trust, lang)}
                           </span>
                           <span className="text-[11px] tracking-tight text-yellow/90">
                             {ratingStars(source.rating)}
@@ -174,7 +175,7 @@ export function SourceDialog({ group, onClose, onSelect, resolvingId }: Props) {
                                 riskStyles[source.risk] ?? riskStyles.caution,
                               )}
                             >
-                              {riskLabels[source.risk] ?? source.risk}
+                              {riskLabel(source.risk, lang)}
                             </span>
                           )}
                         </div>
@@ -214,16 +215,12 @@ export function SourceDialog({ group, onClose, onSelect, resolvingId }: Props) {
                         ) : (
                           <Download className="h-3.5 w-3.5" />
                         )}
-                        {resolving ? "Resolving" : isTorrent ? "Copy magnet" : "Download"}
+                        {resolving ? "Resolving" : isTorrent ? t("downloads.copy_magnet", lang) : t("downloads.download", lang)}
                       </button>
                     </div>
                   );
                 })}
               </div>
-
-              <p className="mt-4 text-center text-[11px] text-muted/70">
-                Lumen завантажує файл безпосередньо. Браузер не потрібен.
-              </p>
             </div>
           </motion.div>
         </div>

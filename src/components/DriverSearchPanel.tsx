@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   ChevronRight,
   X,
+  ArrowUpCircle,
 } from "lucide-react";
 import type { DeviceItem, DriverDetail } from "../lib/types";
 
@@ -31,6 +32,7 @@ export function DriverSearchPanel({ onDownload, onClose }: Props) {
   const [activeTab, setActiveTab] = useState<"manual" | "unknown" | "all">("manual");
   const [deviceSearch, setDeviceSearch] = useState("");
   const [selectedDriverInfo, setSelectedDriverInfo] = useState<DriverDetail | null>(null);
+  const [updatingDeviceIds, setUpdatingDeviceIds] = useState<Set<string>>(new Set());
 
   // Load system devices
   const loadDevices = async () => {
@@ -71,6 +73,31 @@ export function DriverSearchPanel({ onDownload, onClose }: Props) {
       setError("Помилка при пошуку драйверів: " + String(e));
     } finally {
       setSearching(false);
+    }
+  };
+
+  const handleCheckDriverUpdate = async (dev: DeviceItem) => {
+    setUpdatingDeviceIds((prev) => new Set([...prev, dev.hardware_ids[0]]));
+    try {
+      const results = await invoke<DriverDetail[]>("check_driver_updates", {
+        hardwareId: dev.hardware_ids[0],
+      });
+      if (results.length === 0) {
+        setError(`Оновлень драйверів для "${dev.name}" не знайдено.`);
+      } else {
+        setSearchedId(dev.hardware_ids[0]);
+        setDrivers(results);
+        setActiveTab("manual");
+      }
+    } catch (e) {
+      console.error(e);
+      setError("Помилка при перевірці оновлень драйверів: " + String(e));
+    } finally {
+      setUpdatingDeviceIds((prev) => {
+        const next = new Set(prev);
+        next.delete(dev.hardware_ids[0]);
+        return next;
+      });
     }
   };
 
@@ -248,20 +275,40 @@ export function DriverSearchPanel({ onDownload, onClose }: Props) {
                       <p className="mt-0.5 font-mono text-[11px] text-purple/80">
                         {dev.hardware_ids[0] || "ІД відсутній"}
                       </p>
+                      <p className="mt-0.5 font-mono text-[11px] text-muted">
+                        Поточна версія: {dev.driver_version || "N/A"}
+                      </p>
+                      <p className="mt-0.5 font-mono text-[11px] text-muted">
+                        Поточна версія: {dev.driver_version || "N/A"}
+                      </p>
                     </div>
                   </div>
 
                   {dev.hardware_ids.length > 0 && (
-                    <button
-                      onClick={() => {
-                        setHardwareId(dev.hardware_ids[0]);
-                        handleSearch(dev.hardware_ids[0]);
-                      }}
-                      className="flex items-center gap-1 rounded-lg bg-purple/15 border border-purple/30 px-3 py-1.5 text-xs font-medium text-purple hover:bg-purple/25"
-                    >
-                      Знайти драйвер
-                      <ChevronRight className="h-3.5 w-3.5" />
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => {
+                          setHardwareId(dev.hardware_ids[0]);
+                          handleSearch(dev.hardware_ids[0]);
+                        }}
+                        className="flex items-center gap-1 rounded-lg bg-purple/15 border border-purple/30 px-3 py-1.5 text-xs font-medium text-purple hover:bg-purple/25"
+                      >
+                        Знайти драйвер
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        onClick={() => handleCheckDriverUpdate(dev)}
+                        disabled={updatingDeviceIds.has(dev.hardware_ids[0])}
+                        className="flex items-center gap-1 rounded-lg border border-border/60 bg-surface px-3 py-1.5 text-xs text-muted hover:text-text hover:border-purple/40 transition disabled:opacity-50"
+                        title="Перевірити оновлення драйверів"
+                      >
+                        {updatingDeviceIds.has(dev.hardware_ids[0]) ? (
+                          <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <ArrowUpCircle className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    </div>
                   )}
                 </div>
               ))}
@@ -316,16 +363,30 @@ export function DriverSearchPanel({ onDownload, onClose }: Props) {
                 </div>
 
                 {dev.hardware_ids.length > 0 && (
-                  <button
-                    onClick={() => {
-                      setHardwareId(dev.hardware_ids[0]);
-                      handleSearch(dev.hardware_ids[0]);
-                    }}
-                    className="shrink-0 flex items-center gap-1 rounded-lg bg-surface border border-border/60 px-2.5 py-1 text-xs text-muted hover:text-text hover:border-purple/40"
-                  >
-                    Пошук
-                    <ChevronRight className="h-3 w-3" />
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => {
+                        setHardwareId(dev.hardware_ids[0]);
+                        handleSearch(dev.hardware_ids[0]);
+                      }}
+                      className="shrink-0 flex items-center gap-1 rounded-lg bg-surface border border-border/60 px-2.5 py-1 text-xs text-muted hover:text-text hover:border-purple/40 transition"
+                    >
+                      Пошук
+                      <ChevronRight className="h-3 w-3" />
+                    </button>
+                    <button
+                      onClick={() => handleCheckDriverUpdate(dev)}
+                      disabled={updatingDeviceIds.has(dev.hardware_ids[0])}
+                      className="shrink-0 flex items-center gap-1 rounded-lg border border-border/60 bg-surface px-2.5 py-1 text-xs text-muted hover:text-text hover:border-purple/40 transition disabled:opacity-50"
+                      title="Перевірити оновлення драйверів"
+                    >
+                      {updatingDeviceIds.has(dev.hardware_ids[0]) ? (
+                        <RefreshCw className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <ArrowUpCircle className="h-3 w-3" />
+                      )}
+                    </button>
+                  </div>
                 )}
               </div>
             ))}

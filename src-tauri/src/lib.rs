@@ -64,6 +64,19 @@ fn get_system_devices() -> Result<Vec<DeviceItem>, String> {
 }
 
 #[tauri::command]
+async fn check_driver_updates(hardware_id: String) -> Result<Vec<DriverDetail>, String> {
+    let client = reqwest::Client::builder()
+        .user_agent(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+        )
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new());
+
+    DriverEngine::search_catalog(&client, &hardware_id).await
+}
+
+#[tauri::command]
 async fn resolve_download(url: String, source: String) -> Result<ResolvedArtifact, String> {
     resolver::resolve(&url, &source).await
 }
@@ -134,6 +147,7 @@ pub fn run() {
             search_with_status,
             search_drivers,
             get_system_devices,
+            check_driver_updates,
             resolve_download,
             downloader::start_download,
             downloader::pause_download,

@@ -10,6 +10,7 @@ pub mod cratesio;
 pub mod driver;
 pub mod filehippo;
 pub mod fosshub;
+pub mod flathub;
 pub mod github;
 pub mod microsoft_store;
 mod group;
@@ -18,9 +19,11 @@ pub mod official;
 pub mod package_manager;
 pub mod pypi;
 pub mod snapcraft;
+pub mod softpedia;
 pub mod sourceforge;
 pub mod torrent;
 pub mod web;
+pub mod winget;
 
 use group::group_results;
 
@@ -55,6 +58,9 @@ impl SearchEngine {
                 Box::new(fosshub::FossHubProvider),
                 Box::new(sourceforge::SourceForgeProvider),
                 Box::new(filehippo::FileHippoProvider),
+                Box::new(softpedia::SoftpediaProvider),
+                Box::new(winget::WingetProvider),
+                Box::new(flathub::FlathubProvider),
                 Box::new(torrent::TorrentProvider),
                 // Web is kept as a source of direct file links only. Page
                 // results are discarded, so the user never leaves Lumen for a

@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { SearchHistoryEntry } from "../lib/types";
+import { t, type Language } from "../lib/i18n";
 
 interface Props {
   value: string;
@@ -10,9 +11,11 @@ interface Props {
   onSearch: () => void;
   onSelectHistory: (query: string) => void;
   loading: boolean;
+  lang: Language;
+  placeholder?: string;
 }
 
-export function SearchBar({ value, onChange, onSearch, onSelectHistory, loading }: Props) {
+export function SearchBar({ value, onChange, onSearch, onSelectHistory, loading, lang, placeholder: placeholderOverride }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [history, setHistory] = useState<SearchHistoryEntry[]>([]);
@@ -97,7 +100,7 @@ export function SearchBar({ value, onChange, onSearch, onSelectHistory, loading 
           onFocus={handleFocus}
           onBlur={() => setTimeout(() => setShowHistory(false), 150)}
           autoFocus
-          placeholder="Search for a file, app, or document..."
+          placeholder={placeholderOverride || t("search.placeholder", lang)}
           className="flex-1 bg-transparent text-base text-text outline-none placeholder:text-muted/60"
         />
         <div className="hidden items-center gap-1 rounded-lg border border-white/10 bg-surface-2/80 px-2 py-1 text-[10px] text-muted sm:flex">
