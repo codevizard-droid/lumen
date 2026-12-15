@@ -1,6 +1,6 @@
 [package]
 name = "lumen"
-version = "0.1.3"
+version = "0.1.4"
 description = "Universal Search and Download Desktop App"
 authors = ["codevizard-droid"]
 edition = "2024"

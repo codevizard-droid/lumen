@@ -213,16 +213,24 @@ jobs:
             - Джерела всередині плитки: **Official → Verified → Community**
             - Офіційний каталог для популярних програм (Chrome, Firefox,
               Telegram Desktop, 7-Zip)
+            - 17 провайдерів пошуку, зокрема Winget, Flathub, Softpedia,
+              SourceForge, PyPI, npm, crates.io, Snapcraft, Microsoft Store
+            - **Центр драйверів**: пошук за Hardware ID, сканування пристроїв,
+              перевірка оновлень драйверів
+            - **Оновлення програм**: перевірка доступних оновлень через
+              pacman/checkupdates і AUR, APT, DNF, Zypper, Flatpak, Snap та
+              Winget; показ команди оновлення для копіювання
             - Завантаження прямо в застосунку: прогрес, швидкість,
               пауза/продовження, скасування
             - Файли зберігаються в системну теку завантажень: `Downloads/Lumen`
+            - Інтерфейс англійською, українською та російською
 
             ### Інсталятори
 
             | Платформа | Файли |
             | --- | --- |
-            | Windows 10/11 (x64) | `Lumen_0.1.3_x64-setup.exe` (NSIS), `Lumen_0.1.3_x64_en-US.msi` |
-            | Linux (x86_64) | `Lumen_v0.1.3_linux_x86_64.tar.gz` (бінарник + скрипти), `Lumen_0.1.3_amd64.AppImage` |
+            | Windows 10/11 (x64) | `Lumen_0.1.4_x64-setup.exe` (NSIS), `Lumen_0.1.4_x64_en-US.msi` |
+            | Linux (x86_64) | `Lumen_v0.1.4_linux_x86_64.tar.gz` (бінарник + скрипти), `Lumen_0.1.4_amd64.AppImage` |
 
             `tar.gz` — повний набір без AppImage: автономний бінарник `lumen`,
             `install.sh`, `uninstall.sh`, `README.txt` та `lumen.svg`.
@@ -235,13 +243,13 @@ jobs:
             - **Windows:** запустіть `setup.exe` (не потребує прав адміністратора) або `msi`.
             - **Linux (Arch та інші):**
               ```bash
-              tar -xzf Lumen_v0.1.3_linux_x86_64.tar.gz
+              tar -xzf Lumen_v0.1.4_linux_x86_64.tar.gz
               ./install.sh     # бінарник у ~/.local/bin, пункт меню, іконка
               ```
 
             Портативний варіант через AppImage:
               ```bash
-              chmod +x Lumen_0.1.3_amd64.AppImage && ./Lumen_0.1.3_amd64.AppImage
+              chmod +x Lumen_0.1.4_amd64.AppImage && ./Lumen_0.1.4_amd64.AppImage
               ```
 
             Повне видалення (разом із даними застосунку): `./uninstall.sh`

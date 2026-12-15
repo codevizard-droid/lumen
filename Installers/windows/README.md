@@ -18,8 +18,8 @@ Windows або дозвольте це зробити GitHub Actions.
 Надішліть тег, і CI збере обидві платформи:
 
 ```bash
-git tag v0.1.3
-git push origin v0.1.3
+git tag v0.1.4
+git push origin v0.1.4
 ```
 
 Робочий процес `.github/workflows/build.yml` завантажує артефакти, а на тегах
@@ -35,8 +35,8 @@ git push origin v0.1.3
 назвами:
 
 ```bash
-git tag -f -a v0.1.3 -m "Lumen 0.1.3"
-git push --force origin v0.1.3
+git tag -f -a v0.1.4 -m "Lumen 0.1.4"
+git push --force origin v0.1.4
 ```
 
 ## Варіант B — локальна збірка

@@ -32,6 +32,7 @@ export const translations: Record<Language, Record<string, string>> = {
     "cat.executables": "Executables",
     "cat.torrents": "Torrents",
     "cat.drivers": "Drivers",
+    "cat.updates": "Updates",
 
     // Groups
     "group.product": "Best match",
@@ -62,6 +63,26 @@ export const translations: Record<Language, Record<string, string>> = {
     "drivers.no_drivers": "No drivers found for this Hardware ID.",
     "drivers.download": "Download to app",
     "drivers.refresh": "Refresh",
+
+    // Software updates
+    "updates.title": "Software Updates",
+    "updates.subtitle": "Check available updates for installed software via system package managers.",
+    "updates.check": "Check for updates",
+    "updates.checking": "Checking...",
+    "updates.installed": "installed packages",
+    "updates.sources": "Sources checked",
+    "updates.found": "{count} updates available",
+    "updates.up_to_date": "Everything is up to date",
+    "updates.up_to_date_desc": "No updates were found in the checked sources.",
+    "updates.warnings": "Warnings",
+    "updates.current": "Current",
+    "updates.available": "Available",
+    "updates.copy_command": "Copy update command",
+    "updates.copied": "Copied",
+    "updates.error": "Update check failed",
+    "updates.filter": "Filter by package or source...",
+    "updates.empty_filter": "No updates match this filter.",
+    "updates.note": "Lumen only detects updates and shows the command. Nothing is installed automatically.",
 
     // Settings
     "settings.title": "Settings",
@@ -140,6 +161,7 @@ export const translations: Record<Language, Record<string, string>> = {
     "cat.executables": "Виконавчі файли",
     "cat.torrents": "Торренти",
     "cat.drivers": "Драйвери",
+    "cat.updates": "Оновлення",
 
     // Groups
     "group.product": "Найкраще співпадіння",
@@ -170,6 +192,26 @@ export const translations: Record<Language, Record<string, string>> = {
     "drivers.no_drivers": "Драйверів для даного ІД обладнання не знайдено.",
     "drivers.download": "Завантажити в додаток",
     "drivers.refresh": "Оновити",
+
+    // Software updates
+    "updates.title": "Оновлення програм",
+    "updates.subtitle": "Перевірка доступних оновлень для встановлених програм через системні менеджери пакетів.",
+    "updates.check": "Перевірити оновлення",
+    "updates.checking": "Перевірка...",
+    "updates.installed": "встановлених пакетів",
+    "updates.sources": "Перевірені джерела",
+    "updates.found": "Доступно оновлень: {count}",
+    "updates.up_to_date": "Усе актуально",
+    "updates.up_to_date_desc": "У перевірених джерелах оновлень не знайдено.",
+    "updates.warnings": "Попередження",
+    "updates.current": "Поточна",
+    "updates.available": "Доступна",
+    "updates.copy_command": "Скопіювати команду оновлення",
+    "updates.copied": "Скопійовано",
+    "updates.error": "Не вдалося перевірити оновлення",
+    "updates.filter": "Фільтр за пакетом або джерелом...",
+    "updates.empty_filter": "За цим фільтром оновлень немає.",
+    "updates.note": "Lumen лише виявляє оновлення та показує команду. Нічого не встановлюється автоматично.",
 
     // Settings
     "settings.title": "Налаштування",
@@ -246,6 +288,7 @@ export const translations: Record<Language, Record<string, string>> = {
     "cat.executables": "Исполняемые файлы",
     "cat.torrents": "Торренты",
     "cat.drivers": "Драйверы",
+    "cat.updates": "Обновления",
 
     // Groups
     "group.product": "Лучшее совпадение",
@@ -276,6 +319,26 @@ export const translations: Record<Language, Record<string, string>> = {
     "drivers.no_drivers": "Драйверов для данного ID оборудования не найдено.",
     "drivers.download": "Скачать в приложение",
     "drivers.refresh": "Обновить",
+
+    // Software updates
+    "updates.title": "Обновления программ",
+    "updates.subtitle": "Проверка доступных обновлений для установленных программ через системные менеджеры пакетов.",
+    "updates.check": "Проверить обновления",
+    "updates.checking": "Проверка...",
+    "updates.installed": "установленных пакетов",
+    "updates.sources": "Проверенные источники",
+    "updates.found": "Доступно обновлений: {count}",
+    "updates.up_to_date": "Всё актуально",
+    "updates.up_to_date_desc": "В проверенных источниках обновлений не найдено.",
+    "updates.warnings": "Предупреждения",
+    "updates.current": "Текущая",
+    "updates.available": "Доступная",
+    "updates.copy_command": "Скопировать команду обновления",
+    "updates.copied": "Скопировано",
+    "updates.error": "Не удалось проверить обновления",
+    "updates.filter": "Фильтр по пакету или источнику...",
+    "updates.empty_filter": "По этому фильтру обновлений нет.",
+    "updates.note": "Lumen только обнаруживает обновления и показывает команду. Ничего не устанавливается автоматически.",
 
     // Settings
     "settings.title": "Настройки",

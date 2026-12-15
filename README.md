@@ -51,6 +51,11 @@ Lumen — швидкий кросплатформний настільний з�
 - **Центр драйверів** — пошук драйверів за ID обладнання (HWID), сканування
   пристроїв, перевірка оновлень драйверів для кожного пристрою окремою
   кнопкою з порівнянням поточної версії.
+- **Виявлення оновлень програм** — вкладка «Оновлення» перевіряє доступні
+  оновлення встановлених пакетів через системні менеджери (pacman /
+  checkupdates і AUR, APT, DNF, Zypper, Flatpak, Snap на Linux; Winget на
+  Windows), показує поточну й доступну версії, джерело та команду оновлення
+  для копіювання. Нічого не встановлюється автоматично.
 - **Вбудований BitTorrent-клієнт** (`librqbit`) — завантаження торентів за
   магнет-посиланням усередині застосунку.
 - **Підтримка мов** — інтерфейс англійською, українською та російською; мова
@@ -66,7 +71,8 @@ Lumen — швидкий кросплатформний настільний з�
 | Фронтенд | React 19, TypeScript, Tailwind CSS 4, Framer Motion, Lucide |
 | База даних | SQLite (історія пошуку, завдання завантажень, налаштування) |
 | Антивірус | Вбудований сканер завантажених файлів (зокрема Windows Defender на Windows) |
-| Оновлення | `tauri-plugin-updater` + Minisign |
+| Оновлення програм | Системні менеджери пакетів: pacman / checkupdates + AUR, APT, DNF, Zypper, Flatpak, Snap, Winget |
+| Оновлення Lumen | `tauri-plugin-updater` + Minisign |
 | Пакування | Linux: автономний бінарний файл у `.tar.gz` + `install.sh`, окремо AppImage; Windows: NSIS/MSI через GitHub Actions |
 
 ## Розробка
@@ -116,7 +122,8 @@ lumen/
 ├── src/                         # фронтенд React
 │   ├── components/              # Logo, SearchBar, FileTile, ResultCard, SourceDialog,
 │   │                            # DownloadDrawer, SettingsDialog, DriverSearchPanel,
-│   │                            # CategoryPills, FilterBar, RiskDialog, TorrentDetailsDialog
+│   │                            # SoftwareUpdatesPanel, CategoryPills, FilterBar,
+│   │                            # RiskDialog, TorrentDetailsDialog
 │   ├── lib/                     # types, formatting helpers, trust/risk labels, i18n
 │   └── App.tsx                  # головний екран і стан
 ├── src-tauri/
@@ -131,6 +138,7 @@ lumen/
 │   │   ├── resolver.rs          # перетворення джерел на прямі посилання файлів
 │   │   ├── security.rs          # евристики ризику завантажень
 │   │   ├── torrent.rs           # вбудований BitTorrent-клієнт (librqbit)
+│   │   ├── updates.rs           # виявлення оновлень програм (pacman/AUR, APT, DNF, Zypper, Flatpak, Snap, Winget)
 │   │   └── search/              # трейт SearchProvider + провайдери
 │   │       ├── archive.rs        # Archive.org
 │   │       ├── cratesio.rs       # crates.io
@@ -206,8 +214,8 @@ lumen/
 
 ### Майбутнє
 
-- [ ] Виявлення оновлень для сторонніх програм (перевірка оновлень драйверів
-      уже є; автооновлення самого Lumen — див. нижче)
+- [x] Виявлення оновлень для сторонніх програм — вкладка «Оновлення»
+      (`updates.rs`, `SoftwareUpdatesPanel.tsx`)
 - [ ] Інвентар програмного забезпечення (сканування встановлених програм)
 - [x] Автооновлення Lumen — реалізовано через Minisign + `tauri-plugin-updater`
 
@@ -219,4 +227,7 @@ lumen/
 - Торент-результати підтримуються вбудованим клієнтом `librqbit`.
 - Веб-провайдер — лише джерело прямих файлів: ніколи не показує HTML-сторінку
   й не відкриває браузер.
+- Виявлення оновлень програм працює лише в режимі читання: Lumen запитує
+  менеджери пакетів, показує список і команду оновлення, але не запускає
+  встановлення чи оновлення без згоди користувача.
 - Архітектурні рішення описані в [`docs/adr/INDEX.md`](docs/adr/INDEX.md).

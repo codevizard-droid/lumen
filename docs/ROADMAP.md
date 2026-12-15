@@ -15,7 +15,6 @@
 
 # Майбутнє
 
-- [ ] Update Detection (виявлення оновлень сторонніх програм; перевірка
-      оновлень драйверів уже реалізована)
+- [x] Update Detection (виявлення оновлень сторонніх програм: pacman / checkupdates + AUR, APT, DNF, Zypper, Flatpak, Snap на Linux та Winget на Windows; вкладка «Оновлення»)
 - [ ] Software Inventory (інвентар встановленого програмного забезпечення)
 - [x] Auto Updates (автооновлення Lumen через Minisign + `tauri-plugin-updater`)

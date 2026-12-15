@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { AnimatePresence, motion } from "framer-motion";
-import { AlertCircle, ArrowLeft, AppWindow, Cpu, Download, FileText, Film, Package, Search, Settings } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowUpCircle, AppWindow, Cpu, Download, FileText, Film, Package, Search, Settings } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CategoryPills } from "./components/CategoryPills";
 import { DownloadDrawer } from "./components/DownloadDrawer";
@@ -13,6 +13,7 @@ import { Logo } from "./components/Logo";
 import { RiskDialog } from "./components/RiskDialog";
 import { SearchBar } from "./components/SearchBar";
 import { SettingsDialog } from "./components/SettingsDialog";
+import { SoftwareUpdatesPanel } from "./components/SoftwareUpdatesPanel";
 import { SourceDialog } from "./components/SourceDialog";
 import { TorrentDetailsDialog } from "./components/TorrentDetailsDialog";
 import type { DownloadTask, FileGroup, GroupKind, SourceOption, ResolvedArtifact, ProviderStatus, TorrentTask, TorrentDetails } from "./lib/types";
@@ -378,6 +379,8 @@ export default function App() {
     (t) => t.status === "downloading" || t.status === "paused",
   ).length;
 
+  const isSpecialView = category === "driver" || category === "updates";
+
   return (
     <div className="grain relative flex h-screen w-screen flex-col overflow-hidden bg-bg text-text">
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
@@ -412,7 +415,7 @@ export default function App() {
           </div>
         </div>
 
-        {category !== "driver" && (
+        {!isSpecialView && (
           <>
             <SearchBar
               value={query}
@@ -427,7 +430,7 @@ export default function App() {
           </>
         )}
 
-        {category === "driver" && (
+        {isSpecialView && (
           <div className="mx-auto mt-3 w-full max-w-5xl flex items-center gap-4">
             <button
               onClick={() => setCategory("all")}
@@ -437,7 +440,9 @@ export default function App() {
               <ArrowLeft className="h-4 w-4" />
               <span className="hidden sm:inline">{t("app.back", lang)}</span>
             </button>
-            <h2 className="text-sm font-medium text-text">{t("drivers.title", lang)}</h2>
+            <h2 className="text-sm font-medium text-text">
+              {category === "driver" ? t("drivers.title", lang) : t("updates.title", lang)}
+            </h2>
           </div>
         )}
       </header>
@@ -449,6 +454,8 @@ export default function App() {
               onDownload={handleDriverDownload}
               onClose={() => setCategory("all")}
             />
+          ) : category === "updates" ? (
+            <SoftwareUpdatesPanel lang={lang} />
           ) : (
             <>
               {error && (
@@ -495,15 +502,16 @@ export default function App() {
               </p>
               <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
                 {[
-                  { icon: AppWindow, label: t("cat.apps", lang) },
-                  { icon: FileText, label: t("cat.documents", lang) },
-                  { icon: Film, label: t("cat.media", lang) },
-                  { icon: Package, label: t("cat.archives", lang) },
-                  { icon: Cpu, label: t("cat.drivers", lang) },
-                ].map(({ icon: Icon, label }) => (
+                  { id: "app", icon: AppWindow, label: t("cat.apps", lang) },
+                  { id: "document", icon: FileText, label: t("cat.documents", lang) },
+                  { id: "media", icon: Film, label: t("cat.media", lang) },
+                  { id: "other", icon: Package, label: t("cat.archives", lang) },
+                  { id: "driver", icon: Cpu, label: t("cat.drivers", lang) },
+                  { id: "updates", icon: ArrowUpCircle, label: t("cat.updates", lang) },
+                ].map(({ id, icon: Icon, label }) => (
                   <button
-                    key={label}
-                    onClick={() => setCategory(label.toLowerCase().includes("app") ? "app" : label.toLowerCase().includes("driver") ? "driver" : "all")}
+                    key={id}
+                    onClick={() => setCategory(id)}
                     className="flex items-center gap-2 rounded-xl border border-white/[0.06] bg-surface/60 px-4 py-2 text-sm text-muted backdrop-blur-md transition-colors hover:border-purple/30 hover:text-purple hover:bg-purple/10"
                   >
                     <Icon className="h-4 w-4" />

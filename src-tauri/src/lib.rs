@@ -8,6 +8,7 @@ mod resolver;
 mod search;
 mod security;
 mod torrent;
+mod updates;
 
 use antivirus::{av_scan_file, av_get_cache_stats, av_clear_cache};
 use db::Database;
@@ -74,6 +75,11 @@ async fn check_driver_updates(hardware_id: String) -> Result<Vec<DriverDetail>, 
         .unwrap_or_else(|_| reqwest::Client::new());
 
     DriverEngine::search_catalog(&client, &hardware_id).await
+}
+
+#[tauri::command]
+async fn check_software_updates() -> Result<updates::UpdateCheckResult, String> {
+    Ok(updates::check_software_updates().await)
 }
 
 #[tauri::command]
@@ -148,6 +154,7 @@ pub fn run() {
             search_drivers,
             get_system_devices,
             check_driver_updates,
+            check_software_updates,
             resolve_download,
             downloader::start_download,
             downloader::pause_download,

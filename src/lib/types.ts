@@ -88,6 +88,22 @@ export interface DriverDetail {
   score: number;
 }
 
+export interface SoftwareUpdate {
+  name: string;
+  id: string;
+  current_version: string;
+  available_version: string;
+  source: string;
+  update_command: string | null;
+}
+
+export interface UpdateCheckResult {
+  updates: SoftwareUpdate[];
+  installed_count: number;
+  sources_checked: string[];
+  warnings: string[];
+}
+
 export interface SearchResult {
   id: string;
   title: string;
