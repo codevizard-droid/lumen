@@ -45,6 +45,17 @@ export const sourceStyles: Record<string, string> = {
   "Archive.org": "bg-green/10 text-green border-green/20",
   Torrent: "bg-yellow/10 text-yellow border-yellow/20",
   Web: "bg-purple/10 text-purple border-purple/20",
+  Winget: "bg-blue/10 text-blue border-blue/20",
+  Flathub: "bg-green/10 text-green border-green/20",
+  Softpedia: "bg-blue/10 text-blue border-blue/20",
+  SourceForge: "bg-blue/10 text-blue border-blue/20",
+  FossHub: "bg-green/10 text-green border-green/20",
+  FileHippo: "bg-blue/10 text-blue border-blue/20",
+  PyPI: "bg-yellow/10 text-yellow border-yellow/20",
+  npm: "bg-red/10 text-red border-red/20",
+  "crates.io": "bg-yellow/10 text-yellow border-yellow/20",
+  Snapcraft: "bg-red/10 text-red border-red/20",
+  "Microsoft Store": "bg-blue/10 text-blue border-blue/20",
 };
 
 export const sourceLabels: Record<string, Record<string, string>> = {
@@ -53,6 +64,20 @@ export const sourceLabels: Record<string, Record<string, string>> = {
   "Archive.org": { en: "Archive.org", uk: "Archive.org", ru: "Archive.org" },
   Torrent: { en: "Torrent", uk: "Торрент", ru: "Торрент" },
   Web: { en: "Web file", uk: "Файл з мережі", ru: "Файл из сети" },
+  Winget: { en: "Winget", uk: "Winget", ru: "Winget" },
+  Flathub: { en: "Flathub", uk: "Flathub", ru: "Flathub" },
+  Softpedia: { en: "Softpedia", uk: "Softpedia", ru: "Softpedia" },
+  SourceForge: { en: "SourceForge", uk: "SourceForge", ru: "SourceForge" },
+  FossHub: { en: "FossHub", uk: "FossHub", ru: "FossHub" },
+  FileHippo: { en: "FileHippo", uk: "FileHippo", ru: "FileHippo" },
+  PyPI: { en: "PyPI", uk: "PyPI", ru: "PyPI" },
+  npm: { en: "npm", uk: "npm", ru: "npm" },
+  "crates.io": { en: "crates.io", uk: "crates.io", ru: "crates.io" },
+  Snapcraft: { en: "Snapcraft", uk: "Snapcraft", ru: "Snapcraft" },
+  "Microsoft Store": { en: "Microsoft Store", uk: "Microsoft Store", ru: "Microsoft Store" },
+  "Package Managers": { en: "Package managers", uk: "Менеджери пакетів", ru: "Менеджеры пакетов" },
+  Scoop: { en: "Scoop", uk: "Scoop", ru: "Scoop" },
+  Chocolatey: { en: "Chocolatey", uk: "Chocolatey", ru: "Chocolatey" },
 };
 
 export const trustLabels: Record<string, Record<string, string>> = {

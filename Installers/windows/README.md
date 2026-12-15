@@ -1,103 +1,112 @@
-# Lumen — release installers
+# Lumen — релізні інсталятори
 
-Tauri produces the platform installers. The release page publishes them
-without bumping the app version:
+Tauri створює платформні інсталятори. Сторінка релізу публікує їх без зміни
+версії застосунку:
 
-| Platform | Files | Notes |
+| Платформа | Файли | Примітки |
 | --- | --- | --- |
-| Windows | `Lumen_0.1.1_x64-setup.exe` | NSIS. Start Menu + optional desktop shortcut, per-user install. |
-| Windows | `Lumen_0.1.1_x64_en-US.msi` | WiX. For managed / enterprise deployment. |
-| Linux | `Lumen_0.1.1_linux_x86_64.tar.gz` | Archive with the AppImage, the `.deb`, `install.sh` and the README. |
+| Windows | `Lumen_<версія>_x64-setup.exe` | NSIS. Меню «Пуск» + необов'язковий ярлик на робочому столі, встановлення для користувача. |
+| Windows | `Lumen_<версія>_x64_en-US.msi` | WiX. Для керованого / корпоративного розгортання. |
+| Linux | `Lumen_<версія>_linux_x86_64.tar.gz` | Архів з автономним бінарним файлом `lumen`, `install.sh`, `uninstall.sh`, іконкою та `README.txt`. |
+| Linux | `Lumen_<версія>_amd64.AppImage` | Портативний AppImage (окремий файл). |
 
-Windows installers cannot be cross-compiled from Linux, so build them on
-Windows or let GitHub Actions do it.
+Windows-інсталятори не збираються кросплатформено з Linux, тому збирайте їх на
+Windows або дозвольте це зробити GitHub Actions.
 
-## Option A — GitHub Actions (recommended)
+## Варіант A — GitHub Actions (рекомендовано)
 
-Push a tag and CI builds both platforms:
-
-```bash
-git tag v0.1.1
-git push origin v0.1.1
-```
-
-The workflow `.github/workflows/build.yml` uploads artifacts and, on a `v*`
-tag, attaches the installers to a GitHub Release where anyone can download
-them without an account. The release tag carries the version, but the assets
-are the same file names as above: to re-publish a build without raising the
-version, delete the existing assets on the release and re-run the workflow,
-then re-upload the new files under the old names.
-
-You can also trigger it manually: **Actions → Build installers → Run workflow**.
-
-To rebuild the same version in place, move the existing tag to the new commit
-and force-push it; CI then replaces the release assets under the same names:
+Надішліть тег, і CI збере обидві платформи:
 
 ```bash
-git tag -f -a v0.1.1 -m "Lumen 0.1.1"
-git push --force origin v0.1.1
+git tag v0.1.3
+git push origin v0.1.3
 ```
 
-## Option B — Local build
+Робочий процес `.github/workflows/build.yml` завантажує артефакти, а на тегах
+`v*` додає інсталятори до GitHub Release, звідки їх може завантажити будь-хто
+без облікового запису. Тег несе версію, а назви файлів залишаються такими
+самими: щоб перепублікувати збірку без підвищення версії, видаліть наявні
+активи релізу й перезапустіть робочий процес.
 
-Prerequisites:
+Також можна запустити вручну: **Actions → Build installers → Run workflow**.
+
+Щоб перезібрати ту саму версію на місці, пересуньте наявний тег на новий
+коміт і надішліть його примусово; CI замінить активи релізу з тими самими
+назвами:
+
+```bash
+git tag -f -a v0.1.3 -m "Lumen 0.1.3"
+git push --force origin v0.1.3
+```
+
+## Варіант B — локальна збірка
+
+Передумови:
 
 1. **Rust** — https://rustup.rs (`stable-x86_64-pc-windows-msvc`)
 2. **Node.js 20+** — https://nodejs.org
-3. **Microsoft C++ Build Tools** — “Desktop development with C++” workload
-4. **WebView2** — preinstalled on Windows 10/11; the installer bootstraps it otherwise
+3. **Microsoft C++ Build Tools** — компонент «Desktop development with C++»
+4. **WebView2** — є у Windows 10/11; інсталятор доставить його за потреби
 
 ### Windows
 
-From the repository root:
+З кореня репозиторію:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass
 .\Installers\windows\build-release.ps1
 ```
 
-This runs `npm ci`, the Rust tests, builds the NSIS and MSI bundles, copies
-the current version into `Installers\windows\` (removing files of any older
-version) and writes `SHA256SUMS.txt`. `build-windows.ps1` builds the same
-bundles but only prints their checksums.
+Скрипт запускає `npm ci`, тести Rust, збирає пакети NSIS і MSI, копіює
+поточну версію до `Installers\windows\` (видаляючи файли старіших версій) і
+записує `SHA256SUMS.txt`. `build-windows.ps1` збирає ті самі пакети, але лише
+виводить їхні контрольні суми.
 
-Output:
+Результат:
 
 ```
-Installers\windows\Lumen_0.1.1_x64-setup.exe
-Installers\windows\Lumen_0.1.1_x64_en-US.msi
+Installers\windows\Lumen_<версія>_x64-setup.exe
+Installers\windows\Lumen_<версія>_x64_en-US.msi
 Installers\windows\SHA256SUMS.txt
 ```
 
 ### Linux
 
-Linux bundles must be built on Linux (or by GitHub Actions). From a Linux
-checkout:
+Linux-збірки потрібно робити на Linux (або через GitHub Actions). З checkout
+Linux:
 
 ```bash
 npm ci
 (cd src-tauri && cargo test --lib)
-npm run tauri build -- --bundles appimage,deb
+npm run tauri build -- --bundles appimage
 
-mkdir -p release
-cp src-tauri/target/release/bundle/appimage/*.AppImage release/
-cp src-tauri/target/release/bundle/deb/*.deb release/
-cp Installers/linux/README.txt Installers/linux/install.sh Installers/linux/lumen.svg release/
-tar -czf Lumen_0.1.1_linux_x86_64.tar.gz -C release .
+mkdir -p release appimage-out
+cp Installers/linux/README.txt Installers/linux/install.sh Installers/linux/uninstall.sh Installers/linux/lumen.svg release/
+cp src-tauri/target/release/lumen release/lumen
+chmod 755 release/lumen release/install.sh release/uninstall.sh
+tar -czf Lumen_<версія>_linux_x86_64.tar.gz -C release .
+cp src-tauri/target/release/bundle/appimage/*.AppImage appimage-out/
 ```
 
-Output: `Lumen_0.1.1_linux_x86_64.tar.gz` containing the AppImage, the `.deb`,
-`install.sh`, the icon and `README.txt`. The CI workflow runs exactly these
-steps and uploads only the archive.
+Результат: `Lumen_<версія>_linux_x86_64.tar.gz` з автономним бінарним файлом
+`lumen`, `install.sh`, `uninstall.sh`, іконкою та `README.txt`; AppImage
+публікується окремим активом. CI виконує саме ці кроки. Формати `.deb` і
+`.rpm` не плануються.
 
-## Replacing an existing release
+## Заміна наявного релізу
 
-1. Bump nothing: keep the version in `package.json`, `src-tauri/tauri.conf.json`
-   and `src-tauri/Cargo.toml` as it is.
-2. Build with the scripts above.
-3. Install the fresh `.exe` (or turn the new build into a release) and verify
-   the change in the app.
-4. Only then remove the old assets from the GitHub release and upload the new
-   `.exe`, `.msi`, `*.tar.gz` and `SHA256SUMS.txt`.
+1. Нічого не підвищуйте: залиште версію в `package.json`,
+   `src-tauri/tauri.conf.json` і `src-tauri/Cargo.toml` як є.
+2. Зберіть скриптами вище.
+3. Встановіть свіжий `.exe` (або перетворіть нову збірку на реліз) і
+   перевірте зміни в застосунку.
+4. Лише після цього видаліть старі активи з GitHub Release і завантажте нові
+   `.exe`, `.msi`, `*.tar.gz`, `*.AppImage` та `SHA256SUMS.txt`.
 
-## Code signing — what it is and why it matters
+## Підпис коду — що це і навіщо
+
+Підпис Authenticode засвідчує, що інсталятор створено саме вами й не був
+змінений після збірки. Скрипт `sign-windows.ps1` приймає шлях до `.pfx` і
+пароль (або змінні `LUMEN_CERT_PATH` / `LUMEN_CERT_PASSWORD`) і підписує
+вказаний `.exe` чи `.msi`. У CI крок підписування ввімкнений лише за наявності
+секретів `WINDOWS_CERTIFICATE` і `WINDOWS_CERTIFICATE_PASSWORD`.

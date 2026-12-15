@@ -1,71 +1,70 @@
-# Lumen — Installers
+# Lumen — інсталятори
 
-Prebuilt installers for Lumen 0.1.1, grouped by platform.
+Інсталятори Lumen для кожної платформи. Зібрані файли не зберігаються в git —
+їх додає до GitHub Releases CI.
 
 ```
 Installers/
-├── linux/      Linux release archive (AppImage + .deb) and install.sh
-├── windows/    Windows installers (.exe / .msi) — built by CI
-└── README.md   This file
+├── linux/      інструкції, install.sh, uninstall.sh, іконка
+├── windows/    скрипти збірки та підписування NSIS/MSI
+└── README.md   цей файл
 ```
 
 ## Linux
 
-The release asset is a single archive:
+Основний спосіб встановлення — автономний бінарний файл `lumen` в архіві
+`.tar.gz` разом зі скриптом `install.sh`.
 
-| File | Description |
+| Файл | Опис |
 | --- | --- |
-| `Lumen_0.1.1_linux_x86_64.tar.gz` | Contains `Lumen_0.1.1_amd64.AppImage`, `lumen_0.1.1_amd64.deb`, `install.sh`, icon and README |
+| `Lumen_<версія>_linux_x86_64.tar.gz` | Містить бінарний файл `lumen`, `install.sh`, `uninstall.sh`, `lumen.svg` та `README.txt` |
+| `Lumen_<версія>_amd64.AppImage` | Портативний AppImage (окремий файл у релізі) |
 
 ```bash
-tar -xzf Lumen_0.1.1_linux_x86_64.tar.gz
+tar -xzf Lumen_<версія>_linux_x86_64.tar.gz
 
-# Debian / Ubuntu
-sudo apt install ./lumen_0.1.1_amd64.deb
-
-# Portable AppImage
-chmod +x Lumen_0.1.1_amd64.AppImage && ./Lumen_0.1.1_amd64.AppImage
-
-# Or install the AppImage for the current user (adds a menu entry)
+# Встановлення для поточного користувача в ~/.local (без root):
 ./install.sh
+
+# Або ручний запуск бінарного файлу:
+./lumen
 ```
 
-`install.sh` installs into `~/.local` (no root required) and registers a
-`.desktop` entry, so Lumen appears in the application menu.
+`install.sh` встановлює `lumen` у `~/.local/bin`, створює `.desktop`-запис і
+додає іконку, тож Lumen з'являється в меню застосунків.
 
-Uninstall:
+Видалення:
 
 ```bash
-rm -f ~/.local/bin/lumen.AppImage \
-      ~/.local/share/applications/lumen.desktop \
-      ~/.local/share/icons/hicolor/scalable/apps/lumen.svg
+./uninstall.sh
 ```
 
-> Built binaries (`*.tar.gz`, `*.deb`, `*.AppImage`, the raw `lumen` binary) are
-> **not** tracked in git — they are attached to GitHub Releases by CI.
+Інші формати (`.deb`, `.rpm`) не плануються; з додаткових форматів є лише
+AppImage.
 
 ## Windows
 
-| File | Description |
+| Файл | Опис |
 | --- | --- |
-| `windows/Lumen_0.1.1_x64-setup.exe` | NSIS installer (recommended) |
-| `windows/Lumen_0.1.1_x64_en-US.msi` | MSI package (managed deployment) |
-| `windows/build-release.ps1` | Release build script |
-| `windows/build-windows.ps1` | Local build script |
-| `windows/sign-windows.ps1` | Authenticode signing helper |
-| `windows/README.md` | Build & signing details |
+| `Lumen_<версія>_x64-setup.exe` | Інсталятор NSIS (рекомендовано) |
+| `Lumen_<версія>_x64_en-US.msi` | Пакет MSI для керованого розгортання |
+| `windows/build-release.ps1` | Скрипт релізної збірки |
+| `windows/build-windows.ps1` | Скрипт локальної збірки |
+| `windows/sign-windows.ps1` | Допоміжний скрипт підпису Authenticode |
+| `windows/README.md` | Деталі збірки та підписування |
 
-Built on `windows-latest` by GitHub Actions — Tauri cannot cross-compile these
-reliably from Linux.
+Windows-інсталятори збираються на `windows-latest` через GitHub Actions (Tauri
+не кросплатформено збирає їх з Linux).
 
-- Local build: `Installers/windows/build-release.ps1`
-- CI build: `.github/workflows/build.yml` (artifacts + GitHub Release on tags)
-- Details: `Installers/windows/README.md`
-- Downloads go to `%USERPROFILE%\Downloads\Lumen` (the OS Downloads folder, no hardcoded paths)
+- Локальна збірка: `Installers/windows/build-release.ps1`
+- Збірка в CI: `.github/workflows/build.yml` (артефакти та GitHub Release на
+  тегах `v*`)
+- Деталі: [`windows/README.md`](windows/README.md)
+- Завантаження зберігаються в `%USERPROFILE%\Downloads\Lumen`
 
-## Checksums
+## Контрольні суми
 
-Always verify a downloaded archive before running it:
+Перед запуском завантаженого архіву завжди перевіряйте його:
 
 ```bash
 sha256sum -c SHA256SUMS.txt

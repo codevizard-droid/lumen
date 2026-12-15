@@ -167,6 +167,12 @@ fn content_type_from_extension(filename: &str) -> Option<String> {
         Some("application/x-apple-diskimage".into())
     } else if lower.ends_with(".appimage") {
         Some("application/octet-stream".into())
+    } else if lower.ends_with(".flatpakref") {
+        Some("application/vnd.flatpak.ref".into())
+    } else if lower.ends_with(".flatpak") {
+        Some("application/vnd.flatpak".into())
+    } else if lower.ends_with(".msix") || lower.ends_with(".appx") {
+        Some("application/octet-stream".into())
     } else if lower.ends_with(".apk") {
         Some("application/vnd.android.package-archive".into())
     } else if lower.ends_with(".iso") {
@@ -205,6 +211,9 @@ pub async fn resolve(url: &str, source: &str) -> Result<ResolvedArtifact, String
         "SourceForge" => resolve_sourceforge(&client, url).await?,
         "FossHub" => resolve_fosshub(&client, url).await?,
         "FileHippo" => resolve_filehippo(&client, url).await?,
+        "Softpedia" => resolve_softpedia(&client, url).await?,
+        "Winget" => (url.to_string(), filename_from_url(url)),
+        "Flathub" => (url.to_string(), filename_from_url(url)),
         "Snapcraft" => resolve_snapcraft(&client, url).await?,
         "Microsoft Store" => resolve_microsoft_store(&client, url).await?,
         "PyPI" => resolve_pypi(&client, url).await?,
@@ -348,6 +357,59 @@ async fn resolve_filehippo(client: &Client, url: &str) -> Result<(String, String
     }
     
     Ok((url.to_string(), filename_from_url(url)))
+}
+
+async fn resolve_softpedia(client: &Client, url: &str) -> Result<(String, String), String> {
+    if is_direct_file(url) {
+        return Ok((url.to_string(), filename_from_url(url)));
+    }
+
+    let resp = client.get(url).send().await.map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("Softpedia returned {}", resp.status()));
+    }
+    let html = resp.text().await.map_err(|e| e.to_string())?;
+    let document = scraper::Html::parse_document(&html);
+
+    let selectors = [
+        "a[href*='dyn-postdownload']",
+        "a[href*='/download/']",
+        "a[href$='.exe'], a[href$='.msi'], a[href$='.zip'], a[href$='.dmg']",
+    ];
+
+    for selector in selectors {
+        let Ok(sel) = scraper::Selector::parse(selector) else {
+            continue;
+        };
+        for element in document.select(&sel) {
+            let Some(href) = element.value().attr("href") else {
+                continue;
+            };
+            if href.is_empty() || href.starts_with('#') || href.contains("javascript:") {
+                continue;
+            }
+            let full_url = if href.starts_with("http") {
+                href.to_string()
+            } else {
+                format!("https://www.softpedia.com{}", href)
+            };
+            let filename = if let Some(query) = full_url.split('?').nth(1) {
+                query
+                    .split('&')
+                    .filter_map(|pair| pair.split_once('='))
+                    .find(|(key, _)| *key == "name" || *key == "file")
+                    .map(|(_, value)| value.to_string())
+                    .unwrap_or_else(|| filename_from_url(&full_url))
+            } else {
+                filename_from_url(&full_url)
+            };
+            if !filename.is_empty() {
+                return Ok((full_url, filename));
+            }
+        }
+    }
+
+    Err("No direct download link found on Softpedia page".into())
 }
 
 async fn resolve_snapcraft(_client: &Client, url: &str) -> Result<(String, String), String> {

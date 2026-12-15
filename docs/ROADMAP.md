@@ -1,20 +1,21 @@
-# Now
+# Зараз (виконано)
 
-- Download Queue
-- Resume Downloads
-- Trust Engine — `Official` / `Verified` / `Community` source levels
-- File-first grouped results (about six tiles, sources ranked by trust)
-- Official vendor catalogue for popular apps (Chrome, Firefox, Telegram, 7-Zip)
+- [x] Черга завантажень (Download Queue)
+- [x] Продовження завантажень (Resume Downloads)
+- [x] Двигун довіри джерел — `Official` / `Verified` / `Community`
+- [x] File-first згруповані результати (плитки, джерела за рівнем довіри)
+- [x] Офіційний каталог вендорів для популярних програм (Chrome, Firefox, Telegram, 7-Zip)
 
-# Next in queue
+# Наступне в черзі (виконано)
 
-- SourceForge provider (`Verified`)
-- Softpedia provider (`Verified`)
-- Winget provider (`Official`)
-- Flathub provider (`Official`)
+- [x] SourceForge provider (`Verified`)
+- [x] Softpedia provider (`Verified`)
+- [x] Winget provider (`Official`)
+- [x] Flathub provider (`Official`)
 
-# Future
+# Майбутнє
 
-- Update Detection
-- Software Inventory
-- Auto Updates
+- [ ] Update Detection (виявлення оновлень сторонніх програм; перевірка
+      оновлень драйверів уже реалізована)
+- [ ] Software Inventory (інвентар встановленого програмного забезпечення)
+- [x] Auto Updates (автооновлення Lumen через Minisign + `tauri-plugin-updater`)
