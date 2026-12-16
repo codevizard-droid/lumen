@@ -1,4 +1,5 @@
 mod antivirus;
+mod app_updater;
 mod db;
 mod device;
 mod downloader;
@@ -20,7 +21,6 @@ use search::driver::{DeviceItem, DriverDetail, DriverEngine};
 use search::SearchEngine;
 use tauri::Manager;
 use torrent::{TorrentManager, torrent_start, torrent_pause, torrent_resume, torrent_cancel, torrent_set_priority, torrent_details, get_torrents};
-use tauri_plugin_updater::UpdaterExt;
 
 #[tauri::command]
 async fn search(query: String, category: Option<String>) -> Result<Vec<FileGroup>, String> {
@@ -97,6 +97,7 @@ async fn resolve_download(url: String, source: String) -> Result<ResolvedArtifac
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(DownloadManager::new())
         .setup(|app| {
@@ -142,16 +143,6 @@ pub fn run() {
                 }
             });
             
-            // Check for updates on startup
-            let app_handle = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                if let Ok(updater) = app_handle.updater() {
-                    if let Err(e) = updater.check().await {
-                        tracing::warn!("Updater check failed: {}", e);
-                    }
-                }
-            });
-            
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -162,6 +153,9 @@ pub fn run() {
             check_driver_updates,
             check_software_updates,
             get_software_inventory,
+            app_updater::get_lumen_version,
+            app_updater::check_lumen_update,
+            app_updater::install_lumen_update,
             resolve_download,
             downloader::start_download,
             downloader::pause_download,

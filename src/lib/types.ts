@@ -104,6 +104,17 @@ export interface UpdateCheckResult {
   warnings: string[];
 }
 
+export interface LumenUpdateInfo {
+  currentVersion: string;
+  version: string;
+  notes: string | null;
+}
+
+export type LumenUpdateEvent =
+  | { event: "Started"; data: { contentLength: number | null } }
+  | { event: "Progress"; data: { chunkLength: number } }
+  | { event: "Finished" };
+
 export interface InstalledApp {
   name: string;
   id: string;

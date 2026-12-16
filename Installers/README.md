@@ -18,7 +18,9 @@ Installers/
 | Файл | Опис |
 | --- | --- |
 | `Lumen_<версія>_linux_x86_64.tar.gz` | Містить бінарний файл `lumen`, `install.sh`, `uninstall.sh`, `lumen.svg` та `README.txt` |
-| `Lumen_<версія>_amd64.AppImage` | Портативний AppImage (окремий файл у релізі) |
+| `Lumen_<версія>_amd64.AppImage` + `.sig` | Портативний AppImage (окремий файл у релізі) і підпис Minisign |
+| `lumen-linux-x86_64` + `.sig` | Сирий автономний бінарник для автооновлення `tar.gz`-варіанта |
+| `latest.json` | Маніфест автооновлення Lumen (генерується з реальних `.sig`) |
 
 ```bash
 tar -xzf Lumen_<версія>_linux_x86_64.tar.gz
@@ -48,6 +50,7 @@ AppImage.
 | --- | --- |
 | `Lumen_<версія>_x64-setup.exe` | Інсталятор NSIS (рекомендовано) |
 | `Lumen_<версія>_x64_en-US.msi` | Пакет MSI для керованого розгортання |
+| `*.exe.sig`, `*.msi.sig` | Підписи Minisign для автооновлення |
 | `windows/build-release.ps1` | Скрипт релізної збірки |
 | `windows/build-windows.ps1` | Скрипт локальної збірки |
 | `windows/sign-windows.ps1` | Допоміжний скрипт підпису Authenticode |

@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { AnimatePresence, motion } from "framer-motion";
@@ -17,7 +17,8 @@ import { SoftwareInventoryPanel } from "./components/SoftwareInventoryPanel";
 import { SoftwareUpdatesPanel } from "./components/SoftwareUpdatesPanel";
 import { SourceDialog } from "./components/SourceDialog";
 import { TorrentDetailsDialog } from "./components/TorrentDetailsDialog";
-import type { DownloadTask, FileGroup, GroupKind, SourceOption, ResolvedArtifact, ProviderStatus, TorrentTask, TorrentDetails } from "./lib/types";
+import { UpdateDialog } from "./components/UpdateDialog";
+import type { DownloadTask, FileGroup, GroupKind, LumenUpdateEvent, LumenUpdateInfo, SourceOption, ResolvedArtifact, ProviderStatus, TorrentTask, TorrentDetails } from "./lib/types";
 import { copyToClipboard } from "./lib/utils";
 import { t, type Language } from "./lib/i18n";
 
@@ -51,6 +52,13 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [lang, setLang] = useState<Language>("uk");
+  const [updateInfo, setUpdateInfo] = useState<LumenUpdateInfo | null>(null);
+  const [updateInstalling, setUpdateInstalling] = useState(false);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+  const [updateProgress, setUpdateProgress] = useState<{
+    downloaded: number;
+    total: number | null;
+  } | null>(null);
   const [filters, setFilters] = useState<{
     minSize: number | null;
     maxSize: number | null;
@@ -80,6 +88,16 @@ export default function App() {
     invoke<string | null>("db_get_setting", { key: "language" }).then((v) => {
       if (v && (v === "en" || v === "uk" || v === "ru")) setLang(v as Language);
     }).catch(() => {});
+
+    // Check for Lumen updates on startup
+    invoke<LumenUpdateInfo | null>("check_lumen_update")
+      .then((info) => {
+        if (info) {
+          setUpdateInfo(info);
+          setUpdateError(null);
+        }
+      })
+      .catch(() => {});
 
     const unlisten = listen<DownloadTask>("download-progress", (event) => {
       setDownloads((prev) => {
@@ -224,6 +242,50 @@ export default function App() {
       notify(String(e));
     } finally {
       setResolvingId(null);
+    }
+  };
+
+  const handleCheckLumenUpdate = async () => {
+    try {
+      const info = await invoke<LumenUpdateInfo | null>("check_lumen_update");
+      if (info) {
+        setUpdateError(null);
+        setUpdateInfo(info);
+      } else {
+        notify(t("update.up_to_date", lang));
+      }
+    } catch {
+      notify(t("update.check_failed", lang));
+    }
+  };
+
+  const handleInstallLumenUpdate = async () => {
+    if (!updateInfo || updateInstalling) return;
+    setUpdateInstalling(true);
+    setUpdateError(null);
+    setUpdateProgress({ downloaded: 0, total: null });
+    try {
+      const onEvent = new Channel<LumenUpdateEvent>();
+      onEvent.onmessage = (event) => {
+        if (event.event === "Started") {
+          setUpdateProgress({ downloaded: 0, total: event.data.contentLength });
+        } else if (event.event === "Progress") {
+          setUpdateProgress((prev) => ({
+            downloaded: (prev?.downloaded ?? 0) + event.data.chunkLength,
+            total: prev?.total ?? null,
+          }));
+        } else if (event.event === "Finished") {
+          setUpdateProgress((prev) => ({
+            downloaded: prev?.downloaded ?? 0,
+            total: prev?.total ?? prev?.downloaded ?? 0,
+          }));
+        }
+      };
+      await invoke("install_lumen_update", { onEvent });
+    } catch (e) {
+      setUpdateError(String(e));
+      setUpdateInstalling(false);
+      setUpdateProgress(null);
     }
   };
 
@@ -640,7 +702,23 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
         currentDownloadDir={downloadDir}
         onDownloadDirChange={setDownloadDir}
+        onCheckUpdate={handleCheckLumenUpdate}
         lang={lang}
+      />
+
+      <UpdateDialog
+        info={updateInfo}
+        lang={lang}
+        installing={updateInstalling}
+        error={updateError}
+        progress={updateProgress}
+        onInstall={handleInstallLumenUpdate}
+        onClose={() => {
+          if (!updateInstalling) {
+            setUpdateInfo(null);
+            setUpdateError(null);
+          }
+        }}
       />
 
       <AnimatePresence>

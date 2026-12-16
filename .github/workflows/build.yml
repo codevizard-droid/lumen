@@ -53,7 +53,29 @@ jobs:
         working-directory: src-tauri
         run: cargo test --lib
 
+      # Tauri patches the release binary in place with the bundle type marker
+      # before bundling the AppImage. Keep an unpatched copy first: it is the
+      # standalone payload for the tar.gz and the linux-x86_64 updater target.
+      - name: Build standalone binary
+        run: |
+          npm run build
+          cargo build --release --manifest-path src-tauri/Cargo.toml
+          rm -rf updater-out
+          mkdir -p updater-out
+          cp src-tauri/target/release/lumen updater-out/lumen-linux-x86_64
+
+      - name: Sign standalone updater binary
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          ./node_modules/.bin/tauri signer sign --app-version "$version" updater-out/lumen-linux-x86_64
+
       - name: Build bundles
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run tauri build -- --bundles appimage
 
       - name: Package Linux release archive
@@ -62,13 +84,14 @@ jobs:
           mkdir -p release appimage-out
           # The tar.gz is the one-file install: the standalone binary plus the Arch scripts, README and icon. The AppImage stays out of it and ships as its own release asset.
           cp Installers/linux/README.txt Installers/linux/install.sh Installers/linux/uninstall.sh Installers/linux/lumen.svg release/
-          cp src-tauri/target/release/lumen release/lumen
+          cp updater-out/lumen-linux-x86_64 release/lumen
           chmod 755 release/lumen release/install.sh release/uninstall.sh
           ls -l release
           tar -czf Lumen_${{ github.ref_name }}_linux_x86_64.tar.gz -C release .
-          # Stage the AppImage on its own, away from the tar source.
+          # Stage the AppImage and its updater signature on their own, away from the tar source.
           cp src-tauri/target/release/bundle/appimage/*.AppImage appimage-out/
-          ls -l appimage-out
+          cp src-tauri/target/release/bundle/appimage/*.AppImage.sig appimage-out/
+          ls -l appimage-out updater-out
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
@@ -82,7 +105,15 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: lumen-linux-appimage
-          path: appimage-out/*.AppImage
+          path: appimage-out/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Linux updater artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: lumen-linux-updater
+          path: updater-out/*
           if-no-files-found: error
           retention-days: 30
 
@@ -111,6 +142,9 @@ jobs:
         run: cargo test --lib
 
       - name: Build bundles
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run tauri build -- --bundles nsis,msi
 
       # ---------------------------------------------------------------------
@@ -150,7 +184,9 @@ jobs:
           name: lumen-windows
           path: |
             src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/nsis/*.exe.sig
             src-tauri/target/release/bundle/msi/*.msi
+            src-tauri/target/release/bundle/msi/*.msi.sig
           if-no-files-found: error
           retention-days: 30
 
@@ -162,10 +198,25 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
           merge-multiple: true
+
+      - name: Generate updater manifest
+        env:
+          VERSION: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+          ARTIFACTS_DIR: artifacts
+          UPDATE_NOTES: |
+            Lumen 0.1.6 — автооновлення Lumen із перевіркою підпису Minisign.
+            Перевірка оновлень під час запуску та вручну в Налаштуваннях,
+            завантаження з прогресом і перезапуск. Також виправлено діалоги
+            вибору теки та збереження налаштувань.
+        run: python3 scripts/generate-latest-json.py
 
       - name: Generate checksums
         run: |
@@ -186,7 +237,7 @@ jobs:
           tag="${GITHUB_REF_NAME}"
           gh release view "$tag" --json assets --jq '.assets[].name' 2>/dev/null | while read -r name; do
             case "$name" in
-              *.deb)
+              *.deb|*.rpm)
                 gh release delete-asset "$tag" "$name" --yes
                 ;;
             esac
@@ -196,7 +247,7 @@ jobs:
       - uses: softprops/action-gh-release@v3
         with:
           name: Lumen ${{ github.ref_name }} — файли, а не сайти
-          files: artifacts/**/*
+          files: artifacts/*
           fail_on_unmatched_files: true
           overwrite_files: true
           body: |
@@ -223,6 +274,10 @@ jobs:
             - **Інвентар програм**: список встановлених пакетів (pacman/AUR,
               DPKG, RPM, Flatpak, Snap) та програм із реєстру Windows із
               пошуком і фільтром за джерелом
+            - **Автооновлення Lumen**: перевірка нового релізу під час запуску
+              (і вручну в Налаштуваннях), завантаження та встановлення з
+              перевіркою підпису Minisign; `latest.json` публікується в релізі
+            - Виправлено діалоги вибору теки та збереження налаштувань
             - Завантаження прямо в застосунку: прогрес, швидкість,
               пауза/продовження, скасування
             - Файли зберігаються в системну теку завантажень: `Downloads/Lumen`
@@ -232,12 +287,15 @@ jobs:
 
             | Платформа | Файли |
             | --- | --- |
-            | Windows 10/11 (x64) | `Lumen_0.1.5_x64-setup.exe` (NSIS), `Lumen_0.1.5_x64_en-US.msi` |
-            | Linux (x86_64) | `Lumen_v0.1.5_linux_x86_64.tar.gz` (бінарник + скрипти), `Lumen_0.1.5_amd64.AppImage` |
+            | Windows 10/11 (x64) | `Lumen_0.1.6_x64-setup.exe` (NSIS), `Lumen_0.1.6_x64_en-US.msi` |
+            | Linux (x86_64) | `Lumen_v0.1.6_linux_x86_64.tar.gz` (бінарник + скрипти), `Lumen_0.1.6_amd64.AppImage`, `lumen-linux-x86_64` |
 
             `tar.gz` — повний набір без AppImage: автономний бінарник `lumen`,
             `install.sh`, `uninstall.sh`, `README.txt` та `lumen.svg`.
             AppImage — окремий портативний файл, його немає всередині архіву.
+            `lumen-linux-x86_64` — сирий бінарник для оновлення встановленого
+            `tar.gz`-варіанта. `latest.json` — маніфест автооновлення, який
+            читає застосунок; поруч лежать `.sig`-підписи Minisign.
 
             Вихідний код — в архівах `Source code (zip)` / `Source code (tar.gz)` нижче.
 
@@ -246,16 +304,23 @@ jobs:
             - **Windows:** запустіть `setup.exe` (не потребує прав адміністратора) або `msi`.
             - **Linux (Arch та інші):**
               ```bash
-              tar -xzf Lumen_v0.1.5_linux_x86_64.tar.gz
+              tar -xzf Lumen_v0.1.6_linux_x86_64.tar.gz
               ./install.sh     # бінарник у ~/.local/bin, пункт меню, іконка
               ```
 
             Портативний варіант через AppImage:
               ```bash
-              chmod +x Lumen_0.1.5_amd64.AppImage && ./Lumen_0.1.5_amd64.AppImage
+              chmod +x Lumen_0.1.6_amd64.AppImage && ./Lumen_0.1.6_amd64.AppImage
               ```
 
             Повне видалення (разом із даними застосунку): `./uninstall.sh`
+
+            ### Автооновлення
+
+            Застосунок сам перевіряє `latest.json` при запуску, пропонує
+            встановити нову версію й перезапускається після перевірки
+            підпису Minisign. Той самий ключ підписує `AppImage`, автономний
+            бінарник і Windows-інсталятори.
 
             ### Цілісність файлів
 
@@ -269,4 +334,5 @@ jobs:
             ### Відомі обмеження
 
             - GitHub API без токена обмежений 60 запитами на годину
-            - Інсталятори не підписані сертифікатом, тому SmartScreen може попередити
+            - Authenticode-сертифікат Windows не налаштовано, тому SmartScreen може попередити (оновлення Lumen підписані Minisign)
+            - GitHub Releases приватного репозиторію недоступні без авторизації; для автооновлення релізи мають бути публічними або мати публічне дзеркало

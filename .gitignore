@@ -14,5 +14,16 @@ Installers/linux/*.tar.gz
 Installers/linux/*.sha256
 Installers/linux/*.deb
 Installers/linux/*.AppImage
+Installers/linux/*.AppImage.sig
+Installers/linux/lumen-linux-x86_64
+Installers/linux/lumen-linux-x86_64.sig
 Installers/windows/*.exe
+Installers/windows/*.exe.sig
 Installers/windows/*.msi
+Installers/windows/*.msi.sig
+
+# Updater signing keys: private keys live only in GitHub Secrets / local key store.
+*.key
+*.key.pub
+*.sec
+__pycache__/

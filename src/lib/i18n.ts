@@ -122,6 +122,23 @@ export const translations: Record<Language, Record<string, string>> = {
     "settings.export": "Export",
     "settings.import": "Import",
     "settings.error_save": "Failed to save settings",
+    "settings.updates": "Lumen Updates",
+    "settings.updates_desc": "Lumen checks for updates on startup and verifies them with a Minisign signature.",
+    "settings.check_updates": "Check for updates",
+    "settings.checking_updates": "Checking...",
+    "settings.app_version": "Installed version: {version}",
+
+    // Lumen updates
+    "update.title": "Lumen Update",
+    "update.available": "Lumen {version} is available. You are running {current}.",
+    "update.notes": "What's new",
+    "update.install": "Update and restart",
+    "update.installing": "Updating...",
+    "update.downloading": "Downloading update...",
+    "update.later": "Later",
+    "update.up_to_date": "Lumen is up to date",
+    "update.check_failed": "Could not check for updates",
+    "update.error": "Update failed",
 
     // Downloads
     "downloads.title": "Downloads",
@@ -260,7 +277,7 @@ export const translations: Record<Language, Record<string, string>> = {
     "settings.download_dir": "Тека завантажень",
     "settings.download_dir_desc": "Файли будуть збережені в цю теку. Залиште порожнім для використання системної за замовчуванням.",
     "settings.browse": "Огляд",
-    "settings.concurrent": "Одногочасні завантаження",
+    "settings.concurrent": "Одночасні завантаження",
     "settings.concurrent_desc": "Максимальна кількість одночасних завантажень.",
     "settings.theme": "Тема",
     "settings.language": "Мова",
@@ -272,6 +289,23 @@ export const translations: Record<Language, Record<string, string>> = {
     "settings.export": "Експорт",
     "settings.import": "Імпорт",
     "settings.error_save": "Помилка збереження налаштувань",
+    "settings.updates": "Оновлення Lumen",
+    "settings.updates_desc": "Lumen перевіряє оновлення під час запуску та перевіряє підпис Minisign.",
+    "settings.check_updates": "Перевірити оновлення",
+    "settings.checking_updates": "Перевірка...",
+    "settings.app_version": "Встановлена версія: {version}",
+
+    // Lumen updates
+    "update.title": "Оновлення Lumen",
+    "update.available": "Доступна версія Lumen {version}. У вас встановлено {current}.",
+    "update.notes": "Що нового",
+    "update.install": "Оновити та перезапустити",
+    "update.installing": "Оновлення...",
+    "update.downloading": "Завантаження оновлення...",
+    "update.later": "Пізніше",
+    "update.up_to_date": "Lumen оновлено до останньої версії",
+    "update.check_failed": "Не вдалося перевірити оновлення",
+    "update.error": "Помилка оновлення",
 
     // Downloads
     "downloads.title": "Завантаження",
@@ -292,7 +326,7 @@ export const translations: Record<Language, Record<string, string>> = {
     // Risk / Security
     "risk.danger.title": "Потенційно небезпечний файл",
     "risk.danger.desc": "Цей файл може бути небезпечним. Ви впевнені, що хочете завантажити його?",
-    "risk.confirm": "Завантажити mimo",
+    "risk.confirm": "Завантажити все одно",
 
     // Language names
     "lang.en": "English",
@@ -420,6 +454,23 @@ export const translations: Record<Language, Record<string, string>> = {
     "settings.export": "Экспорт",
     "settings.import": "Импорт",
     "settings.error_save": "Ошибка сохранения настроек",
+    "settings.updates": "Обновления Lumen",
+    "settings.updates_desc": "Lumen проверяет обновления при запуске и проверяет подпись Minisign.",
+    "settings.check_updates": "Проверить обновления",
+    "settings.checking_updates": "Проверка...",
+    "settings.app_version": "Установленная версия: {version}",
+
+    // Lumen updates
+    "update.title": "Обновление Lumen",
+    "update.available": "Доступна версия Lumen {version}. У вас установлена {current}.",
+    "update.notes": "Что нового",
+    "update.install": "Обновить и перезапустить",
+    "update.installing": "Обновление...",
+    "update.downloading": "Загрузка обновления...",
+    "update.later": "Позже",
+    "update.up_to_date": "Lumen обновлён до последней версии",
+    "update.check_failed": "Не удалось проверить обновления",
+    "update.error": "Ошибка обновления",
 
     // Downloads
     "downloads.title": "Загрузки",
@@ -440,7 +491,7 @@ export const translations: Record<Language, Record<string, string>> = {
     // Risk / Security
     "risk.danger.title": "Потенциально небезопасный файл",
     "risk.danger.desc": "Этот файл может быть небезопасным. Вы уверены, что хотите скачать его?",
-    "risk.confirm": "Скачать mimo",
+    "risk.confirm": "Скачать всё равно",
 
     // Language names
     "lang.en": "English",

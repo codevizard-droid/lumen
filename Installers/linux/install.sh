@@ -3,7 +3,7 @@ set -euo pipefail
 
 APP_NAME="Lumen"
 BIN_NAME="lumen"
-VERSION="0.1.5"
+VERSION="0.1.6"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 BIN_DIR="${HOME}/.local/bin"
@@ -33,9 +33,8 @@ else
   echo "Available files:" >&2
   ls -la "${SCRIPT_DIR}" >&2
   echo "" >&2
-  echo "For system packages:" >&2
-  echo "  Debian/Ubuntu: sudo apt install ./lumen_${VERSION}_amd64.deb" >&2
-  echo "  Fedora/RHEL:   sudo dnf install ./Lumen-${VERSION}-1.x86_64.rpm" >&2
+  echo "Download the full release archive Lumen_v${VERSION}_linux_x86_64.tar.gz" >&2
+  echo "or place Lumen_${VERSION}_amd64.AppImage next to install.sh and retry." >&2
   exit 1
 fi
 

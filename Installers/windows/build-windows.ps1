@@ -7,8 +7,14 @@
     Verifies the toolchain, installs npm dependencies and runs the Tauri
     bundler. Produces (under the Cargo target dir, which honours
     $env:CARGO_TARGET_DIR):
-        <target>\release\bundle\nsis\*.exe
-        <target>\release\bundle\msi\*.msi
+        <target>\release\bundle\nsis\*.exe (+ .exe.sig when signed)
+        <target>\release\bundle\msi\*.msi (+ .msi.sig when signed)
+
+    With $env:TAURI_SIGNING_PRIVATE_KEY and
+    $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD set, the updater artifacts are
+    signed with Minisign and `<installer>.sig` files are created. Without the
+    key the script builds with `--no-sign` and warns that `.sig` files are
+    missing (such a build cannot be used for auto-updates).
 
 .PARAMETER Bundle
     Which bundles to build: nsis, msi, or all (default).
@@ -94,7 +100,16 @@ try {
     $bundles = if ($Bundle -eq 'all') { 'nsis,msi' } else { $Bundle }
     Write-Step "Building bundles: $bundles"
 
-    & $npm run tauri build -- --bundles $bundles
+    $tauriArgs = @('run', 'tauri', 'build', '--', '--bundles', $bundles)
+    if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
+        Write-Warning 'TAURI_SIGNING_PRIVATE_KEY is not set. Building with --no-sign; no updater .sig files will be produced.'
+        $tauriArgs += '--no-sign'
+    }
+    elseif ([string]::IsNullOrEmpty($env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) {
+        Write-Warning 'TAURI_SIGNING_PRIVATE_KEY_PASSWORD is not set. Tauri may prompt for the key password.'
+    }
+
+    & $npm @tauriArgs
     if ($LASTEXITCODE -ne 0) { throw "tauri build failed with exit code $LASTEXITCODE" }
 
     Write-Step 'Build artifacts'
@@ -102,25 +117,30 @@ try {
     $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $repoRoot 'src-tauri\target' }
     $bundleDir = Join-Path $targetDir 'release\bundle'
     $artifacts = @()
-    if (Test-Path (Join-Path $bundleDir 'nsis')) {
-        $artifacts += Get-ChildItem (Join-Path $bundleDir 'nsis') -Filter '*.exe'
-    }
-    if (Test-Path (Join-Path $bundleDir 'msi')) {
-        $artifacts += Get-ChildItem (Join-Path $bundleDir 'msi') -Filter '*.msi'
+    foreach ($kind in @('nsis', 'msi')) {
+        $dir = Join-Path $bundleDir $kind
+        if (Test-Path $dir) {
+            $artifacts += Get-ChildItem $dir -File | Where-Object { $_.Name -match '\.(exe|msi)(\.sig)?$' }
+        }
     }
 
     if ($artifacts.Count -eq 0) {
         throw "No installers found under $bundleDir"
     }
 
-    foreach ($file in $artifacts) {
+    foreach ($file in ($artifacts | Sort-Object Name)) {
         $hash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLower()
         Write-Host ("    {0}  ({1:N1} MB)" -f $file.FullName, ($file.Length / 1MB)) -ForegroundColor Green
         Write-Host ("      sha256: {0}" -f $hash) -ForegroundColor DarkGray
     }
 
+    $sigCount = @($artifacts | Where-Object { $_.Name -like '*.sig' }).Count
+    if ($sigCount -eq 0) {
+        Write-Warning 'No updater .sig files were produced. Auto-updates require signed artifacts.'
+    }
+
     Write-Host ""
-    Write-Host "Copy the installers into Installers\windows\ to publish them." -ForegroundColor Yellow
+    Write-Host "Copy the installers and .sig files into Installers\windows\ to publish them." -ForegroundColor Yellow
 }
 finally {
     Pop-Location

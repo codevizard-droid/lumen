@@ -4,6 +4,7 @@ import {
   FolderOpen,
   HardDrive,
   Loader2,
+  RefreshCw,
   Save,
   SlidersHorizontal,
   Upload,
@@ -28,6 +29,7 @@ interface Props {
   onClose: () => void;
   currentDownloadDir: string;
   onDownloadDirChange: (dir: string) => void;
+  onCheckUpdate: () => Promise<void>;
   lang: Language;
 }
 
@@ -36,6 +38,7 @@ export function SettingsDialog({
   onClose,
   currentDownloadDir,
   onDownloadDirChange,
+  onCheckUpdate,
   lang,
 }: Props) {
   const [settings, setSettings] = useState<Settings>({
@@ -49,6 +52,8 @@ export function SettingsDialog({
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [appVersion, setAppVersion] = useState("");
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   useEffect(() => {
@@ -59,6 +64,7 @@ export function SettingsDialog({
 
   const loadSettings = async () => {
     setLoading(true);
+    invoke<string>("get_lumen_version").then(setAppVersion).catch(() => {});
     try {
       // Use batch get all settings for better performance
       const allSettings = await invoke<Record<string, string>>("db_get_all_settings");
@@ -102,7 +108,7 @@ export function SettingsDialog({
       }
 
       // Also update the download dir in the downloader
-      await invoke("downloader::set_download_dir", { dir: settings.download_dir });
+      await invoke("set_download_dir", { dir: settings.download_dir });
       
       onDownloadDirChange(settings.download_dir);
       setMessage({ type: "success", text: t("settings.saved", lang) });
@@ -110,6 +116,15 @@ export function SettingsDialog({
       setMessage({ type: "error", text: t("settings.error_save", lang) });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true);
+    try {
+      await onCheckUpdate();
+    } finally {
+      setCheckingUpdate(false);
     }
   };
 
@@ -297,7 +312,7 @@ export function SettingsDialog({
                   const val = Number(e.target.value);
                   setSettings((prev) => ({ ...prev, concurrent_downloads: val }));
                   // Apply immediately to backend
-                  invoke("downloader::set_concurrency", { limit: val }).catch(console.error);
+                  invoke("set_concurrency", { limit: val }).catch(console.error);
                 }}
                 className="w-full accent-purple"
               />
@@ -363,6 +378,31 @@ export function SettingsDialog({
               </label>
               <p className="text-[11px] text-muted">
                 {t("settings.auto_open_desc", lang)}
+              </p>
+            </div>
+
+            {/* Lumen updates */}
+            <div className="space-y-3">
+              <label className="text-sm font-medium text-text">{t("settings.updates", lang)}</label>
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.06] bg-surface/50 px-3 py-2">
+                <span className="text-xs text-muted">
+                  {appVersion
+                    ? t("settings.app_version", lang, { version: appVersion })
+                    : t("settings.updates_desc", lang)}
+                </span>
+                <button
+                  onClick={handleCheckUpdate}
+                  disabled={checkingUpdate || loading || saving}
+                  className="flex shrink-0 items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 text-xs font-medium text-muted transition-colors hover:bg-white/5 hover:text-text disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <RefreshCw className={cn("h-3.5 w-3.5", checkingUpdate && "animate-spin")} />
+                  {checkingUpdate
+                    ? t("settings.checking_updates", lang)
+                    : t("settings.check_updates", lang)}
+                </button>
+              </div>
+              <p className="text-[11px] text-muted">
+                {t("settings.updates_desc", lang)}
               </p>
             </div>
 

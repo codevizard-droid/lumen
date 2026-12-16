@@ -64,7 +64,10 @@ Lumen — швидкий кросплатформний настільний з�
   магнет-посиланням усередині застосунку.
 - **Підтримка мов** — інтерфейс англійською, українською та російською; мова
   перемикається в Налаштуваннях.
-- **Автооновлення** — `tauri-plugin-updater` із перевіркою підписів Minisign.
+- **Автооновлення Lumen** — перевірка нового релізу під час запуску та
+  вручну в Налаштуваннях, завантаження з прогресом, перевірка підпису
+  Minisign (з прив'язкою до версії) і перезапуск; маніфест `latest.json`
+  публікується в GitHub Releases.
 
 ## Технологічний стек
 
@@ -77,7 +80,7 @@ Lumen — швидкий кросплатформний настільний з�
 | Антивірус | Вбудований сканер завантажених файлів (зокрема Windows Defender на Windows) |
 | Оновлення програм | Системні менеджери пакетів: pacman / checkupdates + AUR, APT, DNF, Zypper, Flatpak, Snap, Winget |
 | Інвентар програм | Пакети pacman/AUR, DPKG, RPM, Flatpak, Snap і Uninstall-реєстр Windows |
-| Оновлення Lumen | `tauri-plugin-updater` + Minisign |
+| Оновлення Lumen | `tauri-plugin-updater` + Minisign + `latest.json` |
 | Пакування | Linux: автономний бінарний файл у `.tar.gz` + `install.sh`, окремо AppImage; Windows: NSIS/MSI через GitHub Actions |
 
 ## Розробка
@@ -87,7 +90,8 @@ Lumen — швидкий кросплатформний настільний з�
 - Rust (через [rustup](https://rustup.rs)) — на Windows використовуйте
   інструментарій `stable-x86_64-pc-windows-msvc`
 - Node.js 20+
-- Linux: `webkit2gtk-4.1`, `gtk3`, `libayatana-appindicator3` (вимоги Tauri)
+- Linux: `webkit2gtk-4.1`, `gtk3`, `libayatana-appindicator3` (вимоги Tauri),
+  `patchelf` (для пакування AppImage)
 - Windows: **Microsoft C++ Build Tools** («Desktop development with C++») і
   **WebView2** (є у Windows 10/11)
 
@@ -111,9 +115,27 @@ cargo test --lib -- --ignored # живі тести пошуку та заван
 
 ### Збірка
 
+CI збирає підписані активи оновлення: `createUpdaterArtifacts` створює
+поруч з інсталяторами файли `.sig`. Для повної локальної збірки з підписами
+потрібен приватний ключ Minisign у змінних середовища (не комітьте його):
+
 ```bash
+export TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.config/lumen/updater/lumen.key)"
+export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat ~/.config/lumen/updater/lumen.key.password)"
 npm run tauri build
 ```
+
+Для локальної збірки без підпису (без файлів `.sig`) додайте `--no-sign`:
+
+```bash
+npm run tauri build -- --bundles appimage --no-sign
+```
+
+Приватний ключ зберігається лише в GitHub Secrets
+(`TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`) і локально
+поза репозиторієм; `.gitignore` виключає `*.key`, `*.key.pub`, `*.sec`.
+Генерація маніфесту оновлень для релізу: `python3 scripts/generate-latest-json.py`
+(її виконує release job після завантаження всіх артефактів).
 
 Інсталятори з'являються в `src-tauri/target/release/bundle/`. На Windows також
 можна запустити `Installers/windows/build-windows.ps1`, який перевіряє
@@ -126,14 +148,16 @@ npm run tauri build
 lumen/
 ├── src/                         # фронтенд React
 │   ├── components/              # Logo, SearchBar, FileTile, ResultCard, SourceDialog,
-│   │                            # DownloadDrawer, SettingsDialog, DriverSearchPanel,
-│   │                            # SoftwareUpdatesPanel, SoftwareInventoryPanel,
-│   │                            # CategoryPills, FilterBar, RiskDialog, TorrentDetailsDialog
+│   │                            # DownloadDrawer, SettingsDialog, UpdateDialog,
+│   │                            # DriverSearchPanel, SoftwareUpdatesPanel,
+│   │                            # SoftwareInventoryPanel, CategoryPills, FilterBar,
+│   │                            # RiskDialog, TorrentDetailsDialog
 │   ├── lib/                     # types, formatting helpers, trust/risk labels, i18n
 │   └── App.tsx                  # головний екран і стан
 ├── src-tauri/
 │   ├── src/
 │   │   ├── antivirus.rs         # сканер антивірусу завантажених файлів
+│   │   ├── app_updater.rs       # перевірка/встановлення оновлень Lumen (Minisign)
 │   │   ├── db.rs                # SQLite: історія пошуку, завдання, налаштування
 │   │   ├── device.rs            # сканер пристроїв (PowerShell / lspci / lsusb)
 │   │   ├── downloader.rs        # двигун завантажень, черга та команди Tauri
@@ -174,6 +198,8 @@ lumen/
 ├── Installers/
 │   ├── linux/                   # інструкції, install.sh, uninstall.sh, іконка
 │   └── windows/                 # скрипти збірки NSIS/MSI і підписування
+├── scripts/
+│   └── generate-latest-json.py  # генерація latest.json з .sig для релізу
 ├── .github/workflows/           # кросплатформна збірка та реліз
 └── package.json
 ```
@@ -201,6 +227,34 @@ lumen/
 додаються до GitHub Releases. Для локальної збірки див.
 [`Installers/windows/README.md`](Installers/windows/README.md).
 
+## Автооновлення Lumen
+
+Lumen перевіряє наявність нової версії під час запуску, а також вручну:
+**Налаштування → Оновлення Lumen → Перевірити оновлення**. Якщо реліз
+новіший, відкривається вікно з нотатками; кнопка «Оновити та перезапустити»
+завантажує відповідний актив із прогресом, перевіряє підпис Minisign і
+встановлює його:
+
+- Linux standalone (`tar.gz`, `~/.local/bin/lumen`) → `lumen-linux-x86_64`;
+- Linux AppImage → `Lumen_<версія>_amd64.AppImage`;
+- Windows NSIS → `Lumen_<версія>_x64-setup.exe`;
+- Windows MSI → `Lumen_<версія>_x64_en-US.msi`.
+
+Маніфест:
+`https://github.com/codevizard-droid/lumen/releases/latest/download/latest.json`.
+Його генерує `scripts/generate-latest-json.py` із реальних `.sig`-файлів
+релізу. Підписи Minisign лежать поруч з активами (`<файл>.sig`), публічний
+ключ — у `src-tauri/tauri.conf.json` (`plugins.updater.pubkey`), увімкнено
+`requireSignedVersion` для захисту від підміни версії в маніфесті.
+Приватний ключ зберігається лише в GitHub Secrets
+(`TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`) та
+локально поза репозиторієм.
+
+> GitHub Releases download URL не приймає авторизацію, тому для роботи
+> автооновлення релізи мають бути публічно доступними: публічний репозиторій
+> або публічне дзеркало `latest.json` та активів. Для приватного репозиторію
+> GitHub повертає 404 на запит плагіна.
+
 ## Дорожня карта
 
 ### Зараз (виконано)
@@ -224,7 +278,9 @@ lumen/
       (`updates.rs`, `SoftwareUpdatesPanel.tsx`)
 - [x] Інвентар програмного забезпечення — вкладка «Встановлені»
       (`inventory.rs`, `SoftwareInventoryPanel.tsx`)
-- [x] Автооновлення Lumen — реалізовано через Minisign + `tauri-plugin-updater`
+- [x] Автооновлення Lumen — реалізовано через Minisign + `tauri-plugin-updater`:
+      перевірка під час запуску та в Налаштуваннях, прогрес, перезапуск,
+      `latest.json` і `.sig` у релізі
 
 ## Примітки
 
@@ -237,4 +293,7 @@ lumen/
 - Виявлення оновлень програм працює лише в режимі читання: Lumen запитує
   менеджери пакетів, показує список і команду оновлення, але не запускає
   встановлення чи оновлення без згоди користувача.
+- Автооновлення Lumen перевіряє справжність завантаженого артефакту підписом
+  Minisign і версію в trusted comment (`requireSignedVersion`); приватний ключ
+  підпису не зберігається в репозиторії.
 - Архітектурні рішення описані в [`docs/adr/INDEX.md`](docs/adr/INDEX.md).

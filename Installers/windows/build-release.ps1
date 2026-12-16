@@ -9,16 +9,22 @@
       1. runs `npm ci` and `cargo test --lib`;
       2. rebuilds the bundles with the Tauri bundler, so stale artifacts for
          the current version are always replaced;
-      3. copies the bundles into Installers/windows/ under their release
-         names, deleting artifacts of any other version in that folder;
-      4. writes Installers/windows/SHA256SUMS.txt from the copies.
+      3. copies the bundles (and their Minisign `.sig` files when signed) into
+         Installers/windows/ (Windows) or Installers/linux/ (Linux) under
+         their release names, deleting artifacts of any other version there;
+      4. writes SHA256SUMS.txt from the copies.
 
     On Windows both .exe (NSIS) and .msi are produced. On Linux only the
-    .tar.gz (`.AppImage` + `.deb`) is produced, as that is the format the
-    release page publishes for Linux.
+    AppImage (and its .sig) is produced; the `.tar.gz` with the standalone
+    binary is assembled separately (see Installers/windows/README.md).
+
+    Set $env:TAURI_SIGNING_PRIVATE_KEY and
+    $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD to sign updater artifacts. Without
+    the key the script builds with `--no-sign` and warns that `.sig` files are
+    missing.
 
 .PARAMETER Bundle
-    Which bundles to build: nsis, msi, appimage, deb, or all (default).
+    Which bundles to build: nsis, msi, appimage, or all (default).
 
 .PARAMETER SkipInstall
     Skip `npm ci`.
@@ -55,7 +61,7 @@ function Assert-Command([string]$Name, [string]$Hint) {
 $isWindowsHost = $PSVersionTable.PSVersion.Major -lt 6 -or $IsWindows
 
 if ($Bundle -eq 'all') {
-    $Bundle = if ($isWindowsHost) { 'nsis,msi' } else { 'appimage,deb' }
+    $Bundle = if ($isWindowsHost) { 'nsis,msi' } else { 'appimage' }
 }
 
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot '..\..')
@@ -94,7 +100,16 @@ try {
     }
 
     Write-Step "Building bundles: $Bundle"
-    & $npm run tauri build -- --bundles $Bundle
+    $tauriArgs = @('run', 'tauri', 'build', '--', '--bundles', $Bundle)
+    if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
+        Write-Warning 'TAURI_SIGNING_PRIVATE_KEY is not set. Building with --no-sign; no updater .sig files will be produced.'
+        $tauriArgs += '--no-sign'
+    }
+    elseif ([string]::IsNullOrEmpty($env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) {
+        Write-Warning 'TAURI_SIGNING_PRIVATE_KEY_PASSWORD is not set. Tauri may prompt for the key password.'
+    }
+
+    & $npm @tauriArgs
     if ($LASTEXITCODE -ne 0) { throw "tauri build failed with exit code $LASTEXITCODE" }
 }
 finally {
@@ -103,15 +118,23 @@ finally {
 
 $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $repoRoot 'src-tauri\target' }
 $bundleDir = Join-Path $targetDir 'release\bundle'
-$outDir = Join-Path $repoRoot 'Installers\windows'
+$outDir = if ($isWindowsHost) { Join-Path $repoRoot 'Installers\windows' } else { Join-Path $repoRoot 'Installers\linux' }
 
-$patterns = @{ nsis = '*.exe'; msi = '*.msi'; appimage = '*.AppImage'; deb = '*.deb' }
+$patterns = @{
+    nsis     = @('*.exe', '*.exe.sig')
+    msi      = @('*.msi', '*.msi.sig')
+    appimage = @('*.AppImage', '*.AppImage.sig')
+}
+$allPatterns = @('*.exe', '*.exe.sig', '*.msi', '*.msi.sig', '*.AppImage', '*.AppImage.sig')
 $built = @()
 foreach ($kind in ($Bundle -split ',')) {
     $kind = $kind.Trim()
+    if (-not $patterns.ContainsKey($kind)) { throw "Unknown bundle type: $kind" }
     $dir = Join-Path $bundleDir $kind
     if (Test-Path $dir) {
-        $built += Get-ChildItem $dir -File -Filter $patterns[$kind] -ErrorAction SilentlyContinue
+        foreach ($pattern in $patterns[$kind]) {
+            $built += Get-ChildItem $dir -File -Filter $pattern -ErrorAction SilentlyContinue
+        }
     }
 }
 
@@ -121,7 +144,7 @@ if (-not $built) {
 
 # Only the current version belongs in the release folders.
 $keep = $built.Name
-foreach ($pattern in $patterns.Values) {
+foreach ($pattern in $allPatterns) {
     foreach ($file in Get-ChildItem $outDir -File -Filter $pattern -ErrorAction SilentlyContinue) {
         if ($keep -notcontains $file.Name) {
             Write-Host ("    removing stale {0}" -f $file.Name) -ForegroundColor DarkYellow
@@ -132,7 +155,7 @@ foreach ($pattern in $patterns.Values) {
 
 Write-Step 'Publishing installers'
 $sums = @()
-foreach ($file in $built) {
+foreach ($file in ($built | Sort-Object Name)) {
     $dest = Join-Path $outDir $file.Name
     Copy-Item $file.FullName $dest -Force
     $hash = (Get-FileHash $dest -Algorithm SHA256).Hash.ToLower()
@@ -142,6 +165,11 @@ foreach ($file in $built) {
 }
 
 Set-Content -Path (Join-Path $outDir 'SHA256SUMS.txt') -Value $sums -Encoding ascii
+
+$sigCount = @($built | Where-Object { $_.Name -like '*.sig' }).Count
+if ($sigCount -eq 0) {
+    Write-Warning 'No updater .sig files were produced. Auto-updates require signed artifacts.'
+}
 
 Write-Host ""
 Write-Host "Release files are in $outDir. Attach them to the existing v* release." -ForegroundColor Yellow
