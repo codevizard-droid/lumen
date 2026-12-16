@@ -1,2 +1,0 @@
-﻿8e37736daddfa4ce908a1a7f1eaf8947b2a91557fadea4b72d772de2f73c6e28  Lumen_0.1.2_x64-setup.exe
-c44a1201f64db64e946316e45b2117f30caf598b4b2d5e8d0d22a0b8efd4825e  Lumen_0.1.2_x64_en-US.msi

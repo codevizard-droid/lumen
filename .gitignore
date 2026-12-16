@@ -21,6 +21,8 @@ Installers/windows/*.exe
 Installers/windows/*.exe.sig
 Installers/windows/*.msi
 Installers/windows/*.msi.sig
+Installers/windows/SHA256SUMS.txt
+Installers/linux/SHA256SUMS.txt
 
 # Updater signing keys: private keys live only in GitHub Secrets / local key store.
 *.key

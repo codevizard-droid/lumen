@@ -8,7 +8,7 @@ Tauri створює платформні інсталятори. Сторінк
 | Windows | `Lumen_<версія>_x64-setup.exe` | NSIS. Меню «Пуск» + необов'язковий ярлик на робочому столі, встановлення для користувача. |
 | Windows | `Lumen_<версія>_x64_en-US.msi` | WiX. Для керованого / корпоративного розгортання. |
 | Windows | `Lumen_<версія>_x64-setup.exe.sig`, `Lumen_<версія>_x64_en-US.msi.sig` | Підписи Minisign для автооновлення. |
-| Linux | `Lumen_<версія>_linux_x86_64.tar.gz` | Архів з автономним бінарним файлом `lumen`, `install.sh`, `uninstall.sh`, іконкою та `README.txt`. |
+| Linux | `Lumen_v<версія>_linux_x86_64.tar.gz` | Архів з автономним бінарним файлом `lumen`, `install.sh`, `uninstall.sh`, іконкою та `README.txt`. |
 | Linux | `Lumen_<версія>_amd64.AppImage` + `.sig` | Портативний AppImage (окремий файл) і його підпис Minisign. |
 | Linux | `lumen-linux-x86_64` + `.sig` | Сирий автономний бінарник для оновлення встановленого `tar.gz`-варіанта. |
 | Усі | `latest.json` | Маніфест автооновлення Lumen, який генерується з реальних `.sig`. |
@@ -39,12 +39,11 @@ git push origin v0.1.6
 ```
 
 Робочий процес `.github/workflows/build.yml` збирає та завантажує артефакти,
-а на тегах `v*` додає їх до GitHub Release, звідки їх може завантажити будь-хто
-без облікового запису. Release job генерує `latest.json` скриптом
-`scripts/generate-latest-json.py`, перевіряючи формат `.sig` і збіг версії в
-підписаному trusted comment. Тег несе версію, а назви файлів залишаються
-такими самими: щоб перепублікувати збірку без підвищення версії, видаліть
-наявні активи релізу й перезапустіть робочий процес.
+а на тегах `v*` додає їх до GitHub Release. Release job генерує `latest.json`
+скриптом `scripts/generate-latest-json.py`, перевіряючи формат `.sig` і збіг
+версії в підписаному trusted comment. Тег несе версію, а назви файлів
+залишаються такими самими: щоб перепублікувати збірку без підвищення версії,
+видаліть наявні активи релізу й перезапустіть робочий процес.
 
 > Endpoint автооновлення
 > `https://github.com/codevizard-droid/lumen/releases/latest/download/latest.json`
@@ -185,3 +184,7 @@ CI формує `latest.json` із реальних `.sig` і публікує �
 за наявності секретів `WINDOWS_CERTIFICATE` і `WINDOWS_CERTIFICATE_PASSWORD`.
 Це окремо від підписів оновлень Minisign: навіть без Authenticode-сертифіката
 автооновлення Lumen перевіряє справжність завантажених файлів і версію.
+У `.github/workflows/build.yml` кроки Authenticode-підписування підготовлені,
+але закоментовані: щоб увімкнути їх, додайте secrets `WINDOWS_CERTIFICATE` і
+`WINDOWS_CERTIFICATE_PASSWORD` та розкоментуйте відповідні кроки. Наразі CI
+публікує Windows-інсталятори без Authenticode-підпису.

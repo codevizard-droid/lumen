@@ -278,9 +278,6 @@ export function DriverSearchPanel({ onDownload, onClose }: Props) {
                       <p className="mt-0.5 font-mono text-[11px] text-muted">
                         Поточна версія: {dev.driver_version || "N/A"}
                       </p>
-                      <p className="mt-0.5 font-mono text-[11px] text-muted">
-                        Поточна версія: {dev.driver_version || "N/A"}
-                      </p>
                     </div>
                   </div>
 

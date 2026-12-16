@@ -17,13 +17,13 @@ Installers/
 
 | Файл | Опис |
 | --- | --- |
-| `Lumen_<версія>_linux_x86_64.tar.gz` | Містить бінарний файл `lumen`, `install.sh`, `uninstall.sh`, `lumen.svg` та `README.txt` |
+| `Lumen_v<версія>_linux_x86_64.tar.gz` | Містить бінарний файл `lumen`, `install.sh`, `uninstall.sh`, `lumen.svg` та `README.txt` |
 | `Lumen_<версія>_amd64.AppImage` + `.sig` | Портативний AppImage (окремий файл у релізі) і підпис Minisign |
 | `lumen-linux-x86_64` + `.sig` | Сирий автономний бінарник для автооновлення `tar.gz`-варіанта |
 | `latest.json` | Маніфест автооновлення Lumen (генерується з реальних `.sig`) |
 
 ```bash
-tar -xzf Lumen_<версія>_linux_x86_64.tar.gz
+tar -xzf Lumen_v<версія>_linux_x86_64.tar.gz
 
 # Встановлення для поточного користувача в ~/.local (без root):
 ./install.sh

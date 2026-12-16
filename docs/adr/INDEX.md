@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Draft — awaiting owner approval |
-| **Last updated** | 2026-11-26 |
+| **Status** | Living index — 1 approved, 6 proposed (owner sign-off pending) |
+| **Last updated** | 2026-12-16 |
 | **Owner** | Lumen project owner |
 | **Next available number** | `ADR-009` |
 | **Companion documents** | [PROJECT_VISION.md](../PROJECT_VISION.md), [ROADMAP.md](../ROADMAP.md) |
@@ -127,11 +127,12 @@ Use this map to find the relevant record before proposing a change.
 |---|---|---|
 | Desktop runtime | Tauri 2 + Rust + React; no Electron | 001 |
 | Page vs file | File-first only; no browser handoff; Web contributes direct files only | 008 |
-| Persistence | In-memory only in v0.1; durable store requires a new ADR | 003 |
+| Persistence | SQLite (`db.rs`, SQLx migrations) stores history, download tasks, and settings; ADR-003 records the original v0.1.0 in-memory scope and has not been formally superseded | 003 |
 | Trust | Advisory `safe` / `caution` / `danger`; source trust `Official` / `Verified` / `Community` | 004, 008 |
-| Search | Pluggable providers, live fan-out, local lexical ranking, grouped file tiles | 005, 008 |
-| Downloads | HTTP(S) only, streaming, resume; no embedded BitTorrent | 006 |
-| Licensing | Not decided; Apache-2.0 proposed | 007 |
+| Search | Pluggable providers, live fan-out, per-provider timeout, local lexical ranking, grouped file tiles | 005, 008 |
+| Downloads | HTTP(S) streaming, `.part` resume, queue/retry, plus embedded BitTorrent via `librqbit` (`torrent.rs`); ADR-006 records the original HTTP-only scope and has not been formally superseded | 006 |
+| Licensing | AGPL-3.0-or-later (`LICENSE`, `NOTICE`, `Cargo.toml`, `package.json`); ADR-007 remains PROPOSED with Apache-2.0 proposed | 007 |
+| Auto-update | `tauri-plugin-updater` + Minisign signatures, `latest.json` manifest; not yet recorded in an ADR | — |
 
 ---
 
@@ -143,21 +144,20 @@ lie. They are **not** permission to start coding before the documentation gate.
 
 | Gap | Evidence | Conflicts with | Tracked by |
 |---|---|---|---|
-| Risk is evaluated before the concrete asset is resolved | `search/github.rs` uses repo name/URL; `resolver.rs` chooses the asset later | ADR-004 | TRUST-102 |
-| Torrent executables are only `caution`; Archive is hardcoded `safe`; Web direct files use a URL heuristic | `search/torrent.rs`, `search/archive.rs`, `security.rs` | ADR-004 | TRUST-102 |
-| GitHub search results are classified `Official` even when the repository is a third-party re-upload | `search/github.rs` | ADR-008 | TRUST-103 |
-| `category` is sent as `null` and ignored by the backend; filtering is client-side | `src/App.tsx`, `src-tauri/src/search/mod.rs` | ADR-005 | SRCH-102 |
-| One slow provider can stall the whole search; provider errors disappear into stderr | `search/mod.rs` (`join_all`, 20 s client timeout) | ADR-005, vision P5 | SRCH-101 |
-| Resolver/downloader accept arbitrary URLs from the webview; no allowlist or private-network block | `lib.rs`, `resolver.rs`, `downloader.rs` | ADR-008, vision P4/P9 | SEC-102 |
-| `saveDir` is not confined to a downloads root | `downloader.rs` | ADR-006, vision P3 | SEC-104 |
+| Provisional search risk is heuristic; final risk is computed on resolve, but the `danger` check is only in React (`App.tsx`) and `start_download`/`torrent_start` do not enforce it in the backend | `search/*`, `resolver.rs`, `App.tsx`, `lib.rs` | ADR-004 | TRUST-102 |
+| Provider risk/trust heuristics remain coarse: Archive.org and Web hardcode `safe`, GitHub marks third-party repos `Official`, and torrent search always uses `caution` | `search/archive.rs`, `search/web.rs`, `search/github.rs`, `search/torrent.rs` | ADR-004, ADR-008 | TRUST-102 |
+| `category` is sent as `null` from `App.tsx` and ignored by the backend; non-special category pills do not filter search results | `src/App.tsx`, `src-tauri/src/search/mod.rs` | ADR-005 | SRCH-102 |
+| Provider errors/timeouts are collected in `ProviderStatus` but not shown by the UI; one slow provider still delays the whole search up to the 8 s per-provider timeout | `search/mod.rs`, `App.tsx` | ADR-005 | SRCH-101 |
+| Resolver/downloader accept arbitrary URLs from the webview; no allowlist or private-network block; `saveDir` is not confined to the downloads root; `read_file`/`write_file` accept arbitrary paths | `lib.rs`, `resolver.rs`, `downloader.rs`, `db.rs` | ADR-006, ADR-008, vision P4/P9 | SEC-102, SEC-104 |
 | Archive/GitHub resolution can fall back to an item/repository page, and non-Web sources download the result without checking that it is a file | `resolver.rs` returns the original URL on failure; `App.tsx` downloads it | ADR-008 | RES-101 |
 | CSP is disabled | `tauri.conf.json` → `"csp": null` | ADR-001, security boundary | SEC-101 |
-| Append-only downloads; no `.part`, atomic rename, or collision policy | `downloader.rs` | ADR-006 | DL-102 |
-| Cancel deletes the partial file without confirmation | `downloader.rs` | ADR-006, vision P3 | DL-103 |
-| No queue, retry, disk-space check, or bandwidth limit | `downloader.rs` | ADR-006 | DL-104, DL-105 |
-| Tests cover the portable download directory, grouping heuristics, URL validation, and live smoke paths; ranking, risk, and resolver resolution have no unit tests | `src-tauri/src/downloader.rs`, `src-tauri/src/search/mod.rs`, `src-tauri/src/resolver.rs` | ADR-004, ADR-005, ADR-008 | QUAL-101 |
-| Public repository has no licence | repository root | ADR-007, vision P8 | DOC-102 |
-| README's tagline and feature list can imply torrent downloads; its roadmap duplicates the docs | `README.md` | ADR-006, vision P2 | DOC-101 |
+| Cancel immediately deletes the `.part` partial file without confirmation; there is no disk-space check or bandwidth limit | `downloader.rs`, `DownloadDrawer.tsx` | ADR-006, vision P3 | DL-103, DL-104, DL-105 |
+| Ranking still has no dedicated unit tests; many provider tests are live-only (`#[ignore]`) | `ranking.rs`, `search/*` | ADR-004, ADR-005 | QUAL-101 |
+| SQLite persistence is implemented without a superseding persistence ADR | `db.rs`, `migrations/`, ADR-003 | ADR-003 | DOC-103 |
+| Embedded `librqbit` torrent downloads are implemented without a torrent-scope/engine ADR; ADR-006 still states torrents are deferred | `torrent.rs`, ADR-006 | ADR-006 | DOC-104 |
+| Auto-update and Minisign signing are implemented without an ADR; the decision queue still lists release signing as future work | `app_updater.rs`, `scripts/generate-latest-json.py` | ADR process | DOC-105 |
+| AGPL-3.0-or-later is distributed in the repository, while ADR-007 remains PROPOSED with Apache-2.0 proposed | `LICENSE`, `NOTICE`, `Cargo.toml`, `package.json`, ADR-007 | ADR-007 | DOC-102 |
+| README duplicates the roadmap summary; keep it synchronized with `docs/ROADMAP.md` | `README.md` | vision P2 | DOC-101 |
 
 ---
 
@@ -168,11 +168,11 @@ roadmap reaches them. Do not reserve numbers in advance.
 
 | Topic | Needed before | Notes |
 |---|---|---|
-| Persistence store | M2 (queue/history/settings) | Compare SQLite, JSON with atomic writes, embedded KV. Include crash recovery, migrations, privacy, and export/delete. |
-| Secret storage | GitHub token / VirusTotal key | Prefer OS keychain; no plaintext in config files. |
-| BitTorrent scope and engine | Any torrent work | Default is magnet copy only. If embedded: legal review, no silent seeding, sandbox, limits. |
+| Retrospective persistence ADR | next schema or storage change | SQLite is already in `db.rs`; a new ADR should supersede ADR-003 and cover migrations, privacy, export/delete, and crash recovery. |
+| Retrospective BitTorrent ADR | any torrent UX or engine change | `librqbit` is already embedded (`torrent.rs`); a new ADR should supersede ADR-006 and record seeding limits, file selection, and legal/content policy. |
+| Retrospective auto-update/signing ADR | changing keys, endpoint, or update policy | Records Minisign key management, `latest.json`, `requireSignedVersion`, private-repository endpoint constraint, and rollback policy. |
+| Licensing sign-off | distributing publicly | ADR-007 is still PROPOSED (Apache-2.0) while the repository ships AGPL-3.0-or-later; approve or supersede with the chosen licence. |
 | Verification policy | M4 | Hashes, signatures, reputation lookups, upload consent, wording. |
-| Release signing and auto-update | 1.0 | Key management, update integrity, rollback. |
 | Provider/plugin model | Third-party providers | Sandbox, capabilities, signing, revocation. |
 | Backend or telemetry | Only if proposed | Default: none. A proposal must justify changing a principle. |
 | Content policy and takedown | 1.0 | Torrent sources, illegal content, provider removal. |
