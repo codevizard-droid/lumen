@@ -934,7 +934,7 @@ mod windows {
         }
     }
 
-    mod catalog {
+    pub(super) mod catalog {
         use super::*;
 
         struct Row {
