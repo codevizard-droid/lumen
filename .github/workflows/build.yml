@@ -220,6 +220,9 @@ jobs:
             - **Оновлення програм**: перевірка доступних оновлень через
               pacman/checkupdates і AUR, APT, DNF, Zypper, Flatpak, Snap та
               Winget; показ команди оновлення для копіювання
+            - **Інвентар програм**: список встановлених пакетів (pacman/AUR,
+              DPKG, RPM, Flatpak, Snap) та програм із реєстру Windows із
+              пошуком і фільтром за джерелом
             - Завантаження прямо в застосунку: прогрес, швидкість,
               пауза/продовження, скасування
             - Файли зберігаються в системну теку завантажень: `Downloads/Lumen`
@@ -229,8 +232,8 @@ jobs:
 
             | Платформа | Файли |
             | --- | --- |
-            | Windows 10/11 (x64) | `Lumen_0.1.4_x64-setup.exe` (NSIS), `Lumen_0.1.4_x64_en-US.msi` |
-            | Linux (x86_64) | `Lumen_v0.1.4_linux_x86_64.tar.gz` (бінарник + скрипти), `Lumen_0.1.4_amd64.AppImage` |
+            | Windows 10/11 (x64) | `Lumen_0.1.5_x64-setup.exe` (NSIS), `Lumen_0.1.5_x64_en-US.msi` |
+            | Linux (x86_64) | `Lumen_v0.1.5_linux_x86_64.tar.gz` (бінарник + скрипти), `Lumen_0.1.5_amd64.AppImage` |
 
             `tar.gz` — повний набір без AppImage: автономний бінарник `lumen`,
             `install.sh`, `uninstall.sh`, `README.txt` та `lumen.svg`.
@@ -243,13 +246,13 @@ jobs:
             - **Windows:** запустіть `setup.exe` (не потребує прав адміністратора) або `msi`.
             - **Linux (Arch та інші):**
               ```bash
-              tar -xzf Lumen_v0.1.4_linux_x86_64.tar.gz
+              tar -xzf Lumen_v0.1.5_linux_x86_64.tar.gz
               ./install.sh     # бінарник у ~/.local/bin, пункт меню, іконка
               ```
 
             Портативний варіант через AppImage:
               ```bash
-              chmod +x Lumen_0.1.4_amd64.AppImage && ./Lumen_0.1.4_amd64.AppImage
+              chmod +x Lumen_0.1.5_amd64.AppImage && ./Lumen_0.1.5_amd64.AppImage
               ```
 
             Повне видалення (разом із даними застосунку): `./uninstall.sh`

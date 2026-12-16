@@ -33,6 +33,7 @@ export const translations: Record<Language, Record<string, string>> = {
     "cat.torrents": "Torrents",
     "cat.drivers": "Drivers",
     "cat.updates": "Updates",
+    "cat.inventory": "Installed",
 
     // Groups
     "group.product": "Best match",
@@ -83,6 +84,26 @@ export const translations: Record<Language, Record<string, string>> = {
     "updates.filter": "Filter by package or source...",
     "updates.empty_filter": "No updates match this filter.",
     "updates.note": "Lumen only detects updates and shows the command. Nothing is installed automatically.",
+
+    // Software inventory
+    "inventory.title": "Software Inventory",
+    "inventory.subtitle": "List programs and packages installed on this system.",
+    "inventory.refresh": "Refresh",
+    "inventory.loading": "Scanning installed software...",
+    "inventory.total": "installed",
+    "inventory.sources": "Sources",
+    "inventory.filter": "Filter by name, version, publisher or source...",
+    "inventory.empty": "No installed software found",
+    "inventory.empty_desc": "No package managers or registry entries were found.",
+    "inventory.empty_filter": "Nothing matches this filter.",
+    "inventory.show_more": "Show more ({count} remaining)",
+    "inventory.warnings": "Warnings",
+    "inventory.error": "Failed to scan installed software",
+    "inventory.note": "Read-only scan of system package managers and the Windows registry.",
+    "inventory.publisher": "Publisher",
+    "inventory.location": "Location",
+    "inventory.version": "Version",
+    "inventory.count": "Showing {shown} of {total}",
 
     // Settings
     "settings.title": "Settings",
@@ -162,6 +183,7 @@ export const translations: Record<Language, Record<string, string>> = {
     "cat.torrents": "Торренти",
     "cat.drivers": "Драйвери",
     "cat.updates": "Оновлення",
+    "cat.inventory": "Встановлені",
 
     // Groups
     "group.product": "Найкраще співпадіння",
@@ -212,6 +234,26 @@ export const translations: Record<Language, Record<string, string>> = {
     "updates.filter": "Фільтр за пакетом або джерелом...",
     "updates.empty_filter": "За цим фільтром оновлень немає.",
     "updates.note": "Lumen лише виявляє оновлення та показує команду. Нічого не встановлюється автоматично.",
+
+    // Software inventory
+    "inventory.title": "Інвентар програм",
+    "inventory.subtitle": "Список програм і пакетів, встановлених у системі.",
+    "inventory.refresh": "Оновити",
+    "inventory.loading": "Сканування встановлених програм...",
+    "inventory.total": "встановлено",
+    "inventory.sources": "Джерела",
+    "inventory.filter": "Фільтр за назвою, версією, видавцем або джерелом...",
+    "inventory.empty": "Встановлених програм не знайдено",
+    "inventory.empty_desc": "Не знайдено менеджерів пакетів або записів реєстру.",
+    "inventory.empty_filter": "За цим фільтром нічого немає.",
+    "inventory.show_more": "Показати ще ({count} залишилось)",
+    "inventory.warnings": "Попередження",
+    "inventory.error": "Не вдалося просканувати встановлені програми",
+    "inventory.note": "Сканування лише для читання через системні менеджери пакетів і реєстр Windows.",
+    "inventory.publisher": "Видавець",
+    "inventory.location": "Розташування",
+    "inventory.version": "Версія",
+    "inventory.count": "Показано {shown} із {total}",
 
     // Settings
     "settings.title": "Налаштування",
@@ -289,6 +331,7 @@ export const translations: Record<Language, Record<string, string>> = {
     "cat.torrents": "Торренты",
     "cat.drivers": "Драйверы",
     "cat.updates": "Обновления",
+    "cat.inventory": "Установленные",
 
     // Groups
     "group.product": "Лучшее совпадение",
@@ -339,6 +382,26 @@ export const translations: Record<Language, Record<string, string>> = {
     "updates.filter": "Фильтр по пакету или источнику...",
     "updates.empty_filter": "По этому фильтру обновлений нет.",
     "updates.note": "Lumen только обнаруживает обновления и показывает команду. Ничего не устанавливается автоматически.",
+
+    // Software inventory
+    "inventory.title": "Инвентарь программ",
+    "inventory.subtitle": "Список программ и пакетов, установленных в системе.",
+    "inventory.refresh": "Обновить",
+    "inventory.loading": "Сканирование установленных программ...",
+    "inventory.total": "установлено",
+    "inventory.sources": "Источники",
+    "inventory.filter": "Фильтр по названию, версии, издателю или источнику...",
+    "inventory.empty": "Установленных программ не найдено",
+    "inventory.empty_desc": "Не найдено менеджеров пакетов или записей реестра.",
+    "inventory.empty_filter": "По этому фильтру ничего нет.",
+    "inventory.show_more": "Показать ещё ({count} осталось)",
+    "inventory.warnings": "Предупреждения",
+    "inventory.error": "Не удалось просканировать установленные программы",
+    "inventory.note": "Сканирование только для чтения через системные менеджеры пакетов и реестр Windows.",
+    "inventory.publisher": "Издатель",
+    "inventory.location": "Расположение",
+    "inventory.version": "Версия",
+    "inventory.count": "Показано {shown} из {total}",
 
     // Settings
     "settings.title": "Настройки",

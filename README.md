@@ -56,6 +56,10 @@ Lumen — швидкий кросплатформний настільний з�
   checkupdates і AUR, APT, DNF, Zypper, Flatpak, Snap на Linux; Winget на
   Windows), показує поточну й доступну версії, джерело та команду оновлення
   для копіювання. Нічого не встановлюється автоматично.
+- **Інвентар програм** — вкладка «Встановлені» показує список програм і
+  пакетів у системі: pacman і AUR, DPKG, RPM, Flatpak, Snap на Linux та
+  записи Uninstall-реєстру Windows (назва, версія, видавець, розташування
+  встановлення). Є пошук, фільтр за джерелом і посторінковий показ.
 - **Вбудований BitTorrent-клієнт** (`librqbit`) — завантаження торентів за
   магнет-посиланням усередині застосунку.
 - **Підтримка мов** — інтерфейс англійською, українською та російською; мова
@@ -72,6 +76,7 @@ Lumen — швидкий кросплатформний настільний з�
 | База даних | SQLite (історія пошуку, завдання завантажень, налаштування) |
 | Антивірус | Вбудований сканер завантажених файлів (зокрема Windows Defender на Windows) |
 | Оновлення програм | Системні менеджери пакетів: pacman / checkupdates + AUR, APT, DNF, Zypper, Flatpak, Snap, Winget |
+| Інвентар програм | Пакети pacman/AUR, DPKG, RPM, Flatpak, Snap і Uninstall-реєстр Windows |
 | Оновлення Lumen | `tauri-plugin-updater` + Minisign |
 | Пакування | Linux: автономний бінарний файл у `.tar.gz` + `install.sh`, окремо AppImage; Windows: NSIS/MSI через GitHub Actions |
 
@@ -122,8 +127,8 @@ lumen/
 ├── src/                         # фронтенд React
 │   ├── components/              # Logo, SearchBar, FileTile, ResultCard, SourceDialog,
 │   │                            # DownloadDrawer, SettingsDialog, DriverSearchPanel,
-│   │                            # SoftwareUpdatesPanel, CategoryPills, FilterBar,
-│   │                            # RiskDialog, TorrentDetailsDialog
+│   │                            # SoftwareUpdatesPanel, SoftwareInventoryPanel,
+│   │                            # CategoryPills, FilterBar, RiskDialog, TorrentDetailsDialog
 │   ├── lib/                     # types, formatting helpers, trust/risk labels, i18n
 │   └── App.tsx                  # головний екран і стан
 ├── src-tauri/
@@ -132,6 +137,7 @@ lumen/
 │   │   ├── db.rs                # SQLite: історія пошуку, завдання, налаштування
 │   │   ├── device.rs            # сканер пристроїв (PowerShell / lspci / lsusb)
 │   │   ├── downloader.rs        # двигун завантажень, черга та команди Tauri
+│   │   ├── inventory.rs         # інвентар встановлених програм (пакети Linux, реєстр Windows)
 │   │   ├── lib.rs               # налаштування Tauri та реєстрація команд
 │   │   ├── models.rs            # SearchResult, FileGroup, TrustLevel, DownloadTask…
 │   │   ├── ranking.rs           # нечітка оцінка релевантності
@@ -216,7 +222,8 @@ lumen/
 
 - [x] Виявлення оновлень для сторонніх програм — вкладка «Оновлення»
       (`updates.rs`, `SoftwareUpdatesPanel.tsx`)
-- [ ] Інвентар програмного забезпечення (сканування встановлених програм)
+- [x] Інвентар програмного забезпечення — вкладка «Встановлені»
+      (`inventory.rs`, `SoftwareInventoryPanel.tsx`)
 - [x] Автооновлення Lumen — реалізовано через Minisign + `tauri-plugin-updater`
 
 ## Примітки

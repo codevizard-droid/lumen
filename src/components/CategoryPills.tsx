@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import { AppWindow, ArrowUpCircle, Cpu, FileText, Film, Package, Sparkles } from "lucide-react";
+import { AppWindow, ArrowUpCircle, Boxes, Cpu, FileText, Film, Package, Sparkles } from "lucide-react";
 import { cn } from "../lib/utils";
 import { t, type Language } from "../lib/i18n";
 
@@ -11,6 +11,7 @@ const categories = [
   { id: "other", key: "cat.archives", icon: Package },
   { id: "driver", key: "cat.drivers", icon: Cpu, isSpecial: true },
   { id: "updates", key: "cat.updates", icon: ArrowUpCircle, isSpecial: true },
+  { id: "inventory", key: "cat.inventory", icon: Boxes, isSpecial: true },
 ];
 
 interface Props {

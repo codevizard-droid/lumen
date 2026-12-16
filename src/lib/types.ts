@@ -104,6 +104,21 @@ export interface UpdateCheckResult {
   warnings: string[];
 }
 
+export interface InstalledApp {
+  name: string;
+  id: string;
+  version: string;
+  source: string;
+  publisher: string | null;
+  install_location: string | null;
+}
+
+export interface InventoryResult {
+  apps: InstalledApp[];
+  sources_checked: string[];
+  warnings: string[];
+}
+
 export interface SearchResult {
   id: string;
   title: string;

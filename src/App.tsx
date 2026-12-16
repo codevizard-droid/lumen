@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { AnimatePresence, motion } from "framer-motion";
-import { AlertCircle, ArrowLeft, ArrowUpCircle, AppWindow, Cpu, Download, FileText, Film, Package, Search, Settings } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowUpCircle, AppWindow, Boxes, Cpu, Download, FileText, Film, Package, Search, Settings } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CategoryPills } from "./components/CategoryPills";
 import { DownloadDrawer } from "./components/DownloadDrawer";
@@ -13,6 +13,7 @@ import { Logo } from "./components/Logo";
 import { RiskDialog } from "./components/RiskDialog";
 import { SearchBar } from "./components/SearchBar";
 import { SettingsDialog } from "./components/SettingsDialog";
+import { SoftwareInventoryPanel } from "./components/SoftwareInventoryPanel";
 import { SoftwareUpdatesPanel } from "./components/SoftwareUpdatesPanel";
 import { SourceDialog } from "./components/SourceDialog";
 import { TorrentDetailsDialog } from "./components/TorrentDetailsDialog";
@@ -379,7 +380,8 @@ export default function App() {
     (t) => t.status === "downloading" || t.status === "paused",
   ).length;
 
-  const isSpecialView = category === "driver" || category === "updates";
+  const isSpecialView =
+    category === "driver" || category === "updates" || category === "inventory";
 
   return (
     <div className="grain relative flex h-screen w-screen flex-col overflow-hidden bg-bg text-text">
@@ -441,7 +443,11 @@ export default function App() {
               <span className="hidden sm:inline">{t("app.back", lang)}</span>
             </button>
             <h2 className="text-sm font-medium text-text">
-              {category === "driver" ? t("drivers.title", lang) : t("updates.title", lang)}
+              {category === "driver"
+                ? t("drivers.title", lang)
+                : category === "updates"
+                  ? t("updates.title", lang)
+                  : t("inventory.title", lang)}
             </h2>
           </div>
         )}
@@ -456,6 +462,8 @@ export default function App() {
             />
           ) : category === "updates" ? (
             <SoftwareUpdatesPanel lang={lang} />
+          ) : category === "inventory" ? (
+            <SoftwareInventoryPanel lang={lang} />
           ) : (
             <>
               {error && (
@@ -508,6 +516,7 @@ export default function App() {
                   { id: "other", icon: Package, label: t("cat.archives", lang) },
                   { id: "driver", icon: Cpu, label: t("cat.drivers", lang) },
                   { id: "updates", icon: ArrowUpCircle, label: t("cat.updates", lang) },
+                  { id: "inventory", icon: Boxes, label: t("cat.inventory", lang) },
                 ].map(({ id, icon: Icon, label }) => (
                   <button
                     key={id}

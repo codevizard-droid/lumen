@@ -2,6 +2,7 @@ mod antivirus;
 mod db;
 mod device;
 mod downloader;
+mod inventory;
 mod models;
 mod ranking;
 mod resolver;
@@ -83,6 +84,11 @@ async fn check_software_updates() -> Result<updates::UpdateCheckResult, String> 
 }
 
 #[tauri::command]
+async fn get_software_inventory() -> Result<inventory::InventoryResult, String> {
+    Ok(inventory::get_software_inventory().await)
+}
+
+#[tauri::command]
 async fn resolve_download(url: String, source: String) -> Result<ResolvedArtifact, String> {
     resolver::resolve(&url, &source).await
 }
@@ -155,6 +161,7 @@ pub fn run() {
             get_system_devices,
             check_driver_updates,
             check_software_updates,
+            get_software_inventory,
             resolve_download,
             downloader::start_download,
             downloader::pause_download,
