@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Living index — 1 approved, 6 proposed (owner sign-off pending) |
+| **Status** | Living index — 7 approved, 3 proposed, 3 superseded |
 | **Last updated** | 2026-12-16 |
 | **Owner** | Lumen project owner |
-| **Next available number** | `ADR-009` |
+| **Next available number** | `ADR-015` |
 | **Companion documents** | [PROJECT_VISION.md](../PROJECT_VISION.md), [ROADMAP.md](../ROADMAP.md) |
 
 > An ADR is the project's memory. It records **why** an important architectural
@@ -26,11 +26,13 @@
 
 **Approval is explicit.** A merged pull request, a shipped feature, or an agent's
 agreement does not approve an ADR. The owner must say `APPROVED` (or the
-equivalent in writing). This is why ADR-001 and ADR-003…007 are marked
-**PROPOSED** even though they describe code already shipped: the decision exists,
-but the record still needs sign-off. ADR-008 was approved with the owner's
-2026-11-26 task instruction to remove web pages and implement file-first
-results.
+equivalent in writing). ADR-001 and ADR-004…005 remain **PROPOSED** even
+though parts of their decisions already exist in code: the records still need
+sign-off. ADR-008 was approved with the owner's 2026-11-26 task instruction to
+remove web pages and implement file-first results. On 2026-12-16 the owner
+approved ADR-009…014 (persistence, embedded BitTorrent, AGPL-3.0-or-later,
+Minisign auto-update, platform-specific driver sources, privileged driver
+install), superseding ADR-003, ADR-006 and ADR-007.
 
 ### Record types
 
@@ -106,15 +108,21 @@ irreversible choice.
 
 | ID | Title | Status | Type | Date | Related |
 |---|---|---|---|---|---|
-| [ADR-001](ADR-001-tauri-over-electron.md) | Desktop stack: Tauri 2 + Rust over Electron | PROPOSED | Retrospective | 2026-11-25 | 008, 006 |
-| [ADR-003](ADR-003-no-persistence-in-v0.1.md) | No persistence layer in v0.1 (SQLite/JSON deferred) | PROPOSED | Retrospective | 2026-11-25 | 006 |
-| [ADR-004](ADR-004-advisory-risk-labels.md) | Advisory risk labels, never verification claims | PROPOSED | Retrospective | 2026-11-25 | 005, 006, 008 |
+| [ADR-001](ADR-001-tauri-over-electron.md) | Desktop stack: Tauri 2 + Rust over Electron | PROPOSED | Retrospective | 2026-11-25 | 008, 010 |
+| [ADR-003](ADR-003-no-persistence-in-v0.1.md) | No persistence layer in v0.1 (SQLite/JSON deferred) | SUPERSEDED (→ 009) | Retrospective | 2026-11-25 | 006 |
+| [ADR-004](ADR-004-advisory-risk-labels.md) | Advisory risk labels, never verification claims | PROPOSED | Retrospective | 2026-11-25 | 005, 008, 013 |
 | [ADR-005](ADR-005-federated-providers.md) | Federated providers with local ranking | PROPOSED | Retrospective | 2026-11-25 | 001, 004, 008 |
-| [ADR-006](ADR-006-http-only-downloads.md) | HTTP-only download engine; torrents deferred | PROPOSED | Retrospective | 2026-11-25 | 003, 004, 005, 008 |
-| [ADR-007](ADR-007-open-source-strategy.md) | Open-source strategy and licence | PROPOSED | Prospective | 2026-11-25 | — |
-| [ADR-008](ADR-008-file-first-trust-levels.md) | File-first search, grouped tiles, and source trust levels | APPROVED | Prospective | 2026-11-26 | 001, 004, 005, 006 |
+| [ADR-006](ADR-006-http-only-downloads.md) | HTTP-only download engine; torrents deferred | SUPERSEDED (→ 010) | Retrospective | 2026-11-25 | 003, 004, 005, 008 |
+| [ADR-007](ADR-007-open-source-strategy.md) | Open-source strategy and licence | SUPERSEDED (→ 011) | Prospective | 2026-11-25 | — |
+| [ADR-008](ADR-008-file-first-trust-levels.md) | File-first search, grouped tiles, and source trust levels | APPROVED | Prospective | 2026-11-26 | 001, 004, 005, 013 |
+| [ADR-009](ADR-009-sqlite-persistence.md) | SQLite persistence for history, settings, downloads, and torrents | APPROVED | Retrospective | 2026-12-16 | 003, 010, 014 |
+| [ADR-010](ADR-010-embedded-bittorrent.md) | Embedded BitTorrent engine (`librqbit`) alongside HTTP downloads | APPROVED | Retrospective | 2026-12-16 | 006, 008, 009 |
+| [ADR-011](ADR-011-license-agpl.md) | Licence — GNU AGPL-3.0-or-later | APPROVED | Retrospective | 2026-12-16 | 007 |
+| [ADR-012](ADR-012-minisign-auto-update.md) | Auto-update via `tauri-plugin-updater` and Minisign signatures | APPROVED | Retrospective | 2026-12-16 | 010 |
+| [ADR-013](ADR-013-linux-driver-source.md) | Platform-specific driver sources; Linux uses distribution packages | APPROVED | Retrospective | 2026-12-16 | 004, 008, 014 |
+| [ADR-014](ADR-014-privileged-driver-install.md) | Privileged driver installation from the driver centre | APPROVED | Retrospective | 2026-12-16 | 009, 013 |
 
-**Summary:** 1 approved, 6 proposed, 0 rejected, 0 superseded. ADR-002 (browser
+**Summary:** 7 approved, 3 proposed, 0 rejected, 3 superseded. ADR-002 (browser
 handoff for web pages) was removed by owner decision on 2026-11-26.
 
 ---
@@ -127,12 +135,13 @@ Use this map to find the relevant record before proposing a change.
 |---|---|---|
 | Desktop runtime | Tauri 2 + Rust + React; no Electron | 001 |
 | Page vs file | File-first only; no browser handoff; Web contributes direct files only | 008 |
-| Persistence | SQLite (`db.rs`, SQLx migrations) stores history, download tasks, and settings; ADR-003 records the original v0.1.0 in-memory scope and has not been formally superseded | 003 |
+| Persistence | SQLite via SQLx (`db.rs`, migrations) stores history, settings, download tasks, torrent tasks, AV cache; startup restore | 009 (supersedes 003) |
 | Trust | Advisory `safe` / `caution` / `danger`; source trust `Official` / `Verified` / `Community` | 004, 008 |
 | Search | Pluggable providers, live fan-out, per-provider timeout, local lexical ranking, grouped file tiles | 005, 008 |
-| Downloads | HTTP(S) streaming, `.part` resume, queue/retry, plus embedded BitTorrent via `librqbit` (`torrent.rs`); ADR-006 records the original HTTP-only scope and has not been formally superseded | 006 |
-| Licensing | AGPL-3.0-or-later (`LICENSE`, `NOTICE`, `Cargo.toml`, `package.json`); ADR-007 remains PROPOSED with Apache-2.0 proposed | 007 |
-| Auto-update | `tauri-plugin-updater` + Minisign signatures, `latest.json` manifest; not yet recorded in an ADR | — |
+| Downloads | HTTP(S) streaming with `.part` resume, queue/retry, plus embedded BitTorrent via `librqbit` (`torrent.rs`); Windows MSI removed | 010 (supersedes 006) |
+| Licensing | GNU AGPL-3.0-or-later (`LICENSE`, `NOTICE`, `Cargo.toml`, `package.json`) | 011 (supersedes 007) |
+| Auto-update | `tauri-plugin-updater` + Minisign signatures, `latest.json`; private repo gives 404 until public or mirrored | 012 |
+| Drivers | Platform-specific sources: Microsoft Update Catalog on Windows; distribution packages on Linux; confirmed privileged install on Linux | 013, 014 |
 
 ---
 
@@ -151,28 +160,22 @@ lie. They are **not** permission to start coding before the documentation gate.
 | Resolver/downloader accept arbitrary URLs from the webview; no allowlist or private-network block; `saveDir` is not confined to the downloads root; `read_file`/`write_file` accept arbitrary paths | `lib.rs`, `resolver.rs`, `downloader.rs`, `db.rs` | ADR-006, ADR-008, vision P4/P9 | SEC-102, SEC-104 |
 | Archive/GitHub resolution can fall back to an item/repository page, and non-Web sources download the result without checking that it is a file | `resolver.rs` returns the original URL on failure; `App.tsx` downloads it | ADR-008 | RES-101 |
 | CSP is disabled | `tauri.conf.json` → `"csp": null` | ADR-001, security boundary | SEC-101 |
-| Cancel immediately deletes the `.part` partial file without confirmation; there is no disk-space check or bandwidth limit | `downloader.rs`, `DownloadDrawer.tsx` | ADR-006, vision P3 | DL-103, DL-104, DL-105 |
+| There is no disk-space check or bandwidth limit | `downloader.rs` | vision P3 | DL-104, DL-105 |
 | Ranking still has no dedicated unit tests; many provider tests are live-only (`#[ignore]`) | `ranking.rs`, `search/*` | ADR-004, ADR-005 | QUAL-101 |
-| SQLite persistence is implemented without a superseding persistence ADR | `db.rs`, `migrations/`, ADR-003 | ADR-003 | DOC-103 |
-| Embedded `librqbit` torrent downloads are implemented without a torrent-scope/engine ADR; ADR-006 still states torrents are deferred | `torrent.rs`, ADR-006 | ADR-006 | DOC-104 |
-| Auto-update and Minisign signing are implemented without an ADR; the decision queue still lists release signing as future work | `app_updater.rs`, `scripts/generate-latest-json.py` | ADR process | DOC-105 |
-| AGPL-3.0-or-later is distributed in the repository, while ADR-007 remains PROPOSED with Apache-2.0 proposed | `LICENSE`, `NOTICE`, `Cargo.toml`, `package.json`, ADR-007 | ADR-007 | DOC-102 |
 | README duplicates the roadmap summary; keep it synchronized with `docs/ROADMAP.md` | `README.md` | vision P2 | DOC-101 |
 
 ---
 
 ## 7. Decision queue (not yet numbered)
 
-The next ADR number is `ADR-009`. These topics need an ADR, but only when the
+The next ADR number is `ADR-015`. These topics need an ADR, but only when the
 roadmap reaches them. Do not reserve numbers in advance.
 
 | Topic | Needed before | Notes |
 |---|---|---|
-| Retrospective persistence ADR | next schema or storage change | SQLite is already in `db.rs`; a new ADR should supersede ADR-003 and cover migrations, privacy, export/delete, and crash recovery. |
-| Retrospective BitTorrent ADR | any torrent UX or engine change | `librqbit` is already embedded (`torrent.rs`); a new ADR should supersede ADR-006 and record seeding limits, file selection, and legal/content policy. |
-| Retrospective auto-update/signing ADR | changing keys, endpoint, or update policy | Records Minisign key management, `latest.json`, `requireSignedVersion`, private-repository endpoint constraint, and rollback policy. |
-| Licensing sign-off | distributing publicly | ADR-007 is still PROPOSED (Apache-2.0) while the repository ships AGPL-3.0-or-later; approve or supersede with the chosen licence. |
+| Windows driver installation | implementing UAC + `pnputil`/`expand` flow | ADR-014 defers Windows; requires its own execution-surface and confirmation record. |
 | Verification policy | M4 | Hashes, signatures, reputation lookups, upload consent, wording. |
+| Public update mirror / key rotation | if the repo stays private or keys change | ADR-012 documents the private-repo 404 constraint and key handling. |
 | Provider/plugin model | Third-party providers | Sandbox, capabilities, signing, revocation. |
 | Backend or telemetry | Only if proposed | Default: none. A proposal must justify changing a principle. |
 | Content policy and takedown | 1.0 | Torrent sources, illegal content, provider removal. |

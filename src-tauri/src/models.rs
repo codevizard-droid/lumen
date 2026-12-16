@@ -183,6 +183,10 @@ pub struct DownloadTask {
     pub progress: f64,
     pub artifact: Option<ResolvedArtifact>, // resolved artifact info for provenance
     pub retry_count: u32,         // number of retry attempts
+    /// Set when the file came from the driver centre, so the download can be
+    /// installed without asking the user for a hardware id again (ADR-010).
+    #[serde(default)]
+    pub driver_hardware_id: Option<String>,
     pub created_at: Option<DateTime<Utc>>,
     pub completed_at: Option<DateTime<Utc>>,
 }

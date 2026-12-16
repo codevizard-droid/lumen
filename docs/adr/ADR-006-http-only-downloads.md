@@ -1,11 +1,11 @@
 # ADR-006: HTTP-only download engine; torrents deferred
 
-Status: PROPOSED
+Status: SUPERSEDED
 Date: 2026-11-25
 Record type: Retrospective (v0.1 scope) + prospective (future torrent decision gate)
 Implemented in: v0.1.0 (2026-11-21)
 Supersedes: —
-Superseded by: —
+Superseded by: [ADR-010](ADR-010-embedded-bittorrent.md)
 
 ## Context
 

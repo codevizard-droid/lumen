@@ -1,11 +1,11 @@
 # ADR-003: No persistence layer in v0.1 (SQLite/JSON deferred)
 
-Status: PROPOSED
+Status: SUPERSEDED
 Date: 2026-11-25
 Record type: Retrospective
 Implemented in: v0.1.0 (2026-11-21)
 Supersedes: —
-Superseded by: — (expected to be superseded by a persistence ADR before M2)
+Superseded by: [ADR-009](ADR-009-sqlite-persistence.md)
 
 ## Context
 

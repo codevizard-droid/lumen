@@ -5,16 +5,15 @@ Tauri створює платформні інсталятори. Сторінк
 
 | Платформа | Файли | Примітки |
 | --- | --- | --- |
-| Windows | `Lumen_<версія>_x64-setup.exe` | NSIS. Меню «Пуск» + необов'язковий ярлик на робочому столі, встановлення для користувача. |
-| Windows | `Lumen_<версія>_x64_en-US.msi` | WiX. Для керованого / корпоративного розгортання. |
-| Windows | `Lumen_<версія>_x64-setup.exe.sig`, `Lumen_<версія>_x64_en-US.msi.sig` | Підписи Minisign для автооновлення. |
+| Windows | `Lumen_<версія>_x64-setup.exe` | NSIS. Меню «Пуск» + необов'язковий ярлик на робочому столі, встановлення для користувача. Єдиний Windows-формат; MSI більше не збирається. |
+| Windows | `Lumen_<версія>_x64-setup.exe.sig` | Підпис Minisign для автооновлення. |
 | Linux | `Lumen_v<версія>_linux_x86_64.tar.gz` | Архів з автономним бінарним файлом `lumen`, `install.sh`, `uninstall.sh`, іконкою та `README.txt`. |
 | Linux | `Lumen_<версія>_amd64.AppImage` + `.sig` | Портативний AppImage (окремий файл) і його підпис Minisign. |
 | Linux | `lumen-linux-x86_64` + `.sig` | Сирий автономний бінарник для оновлення встановленого `tar.gz`-варіанта. |
-| Усі | `latest.json` | Маніфест автооновлення Lumen, який генерується з реальних `.sig`. |
+| Усі | `latest.json` | Маніфест автооновлення Lumen, який генерується з реальних `.sig` для `linux-x86_64`, `linux-x86_64-appimage`, `windows-x86_64`, `windows-x86_64-nsis`. |
 | Усі | `SHA256SUMS.txt` | Контрольні суми файлів релізу. |
 
-Windows-інсталятори не збираються кросплатформено з Linux, тому збирайте їх на
+Windows-інсталятор не збирається кросплатформено з Linux, тому збирайте його на
 Windows або дозвольте це зробити GitHub Actions.
 
 ## Варіант A — GitHub Actions (рекомендовано)
@@ -34,22 +33,33 @@ Windows або дозвольте це зробити GitHub Actions.
 `latest.json`:
 
 ```bash
-git tag v0.1.6
+git tag -a v0.1.6 -m "Lumen 0.1.6"
 git push origin v0.1.6
 ```
 
-Робочий процес `.github/workflows/build.yml` збирає та завантажує артефакти,
-а на тегах `v*` додає їх до GitHub Release. Release job генерує `latest.json`
-скриптом `scripts/generate-latest-json.py`, перевіряючи формат `.sig` і збіг
-версії в підписаному trusted comment. Тег несе версію, а назви файлів
-залишаються такими самими: щоб перепублікувати збірку без підвищення версії,
-видаліть наявні активи релізу й перезапустіть робочий процес.
+Робочий процес `.github/workflows/build.yml`:
+
+- збирає Linux standalone бінарник, `tar.gz`, AppImage та Windows NSIS `.exe`
+  (`--bundles nsis`; MSI не збирається);
+- підписує активи Minisign і завантажує `.sig` поруч із файлами;
+- на тегах `v*` додає активи до GitHub Release;
+- генерує `latest.json` скриптом `scripts/generate-latest-json.py`,
+  перевіряючи формат `.sig` і збіг версії в підписаному trusted comment;
+- після успішного релізу видаляє проміжні artifacts свого run (економія
+  Actions storage на Free-плані).
+
+Тег несе версію, а назви файлів залишаються такими самими: щоб перепублікувати
+збірку без підвищення версії, видаліть наявні активи релізу й перезапустіть
+робочий процес.
 
 > Endpoint автооновлення
 > `https://github.com/codevizard-droid/lumen/releases/latest/download/latest.json`
 > не використовує авторизацію. Якщо репозиторій приватний, GitHub повертає 404
-> для плагіна оновлень; для розповсюдження зробіть репозиторій публічним або
-> опублікуйте `latest.json` та активи в публічному дзеркалі.
+> для плагіна оновлень (перевірка під час запуску це тихо ігнорує, ручна
+> перевірка показує помилку). Для автооновлення зробіть репозиторій публічним
+> або опублікуйте `latest.json` та активи в публічному дзеркалі й змініть
+> endpoint у `tauri.conf.json` новим релізом. Детальніше —
+> [`docs/adr/ADR-012-minisign-auto-update.md`](../../docs/adr/ADR-012-minisign-auto-update.md).
 
 Також можна запустити вручну: **Actions → Build installers → Run workflow**.
 
@@ -86,20 +96,18 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\Installers\windows\build-release.ps1
 ```
 
-Скрипт запускає `npm ci`, тести Rust, збирає пакети NSIS і MSI разом із
-підписами `.sig`, копіює поточну версію до `Installers\windows\` (видаляючи
-файли старіших версій) і записує `SHA256SUMS.txt`. `build-windows.ps1` збирає
-ті самі пакети; якщо ключ не задано, він автоматично додає `--no-sign` і
+Скрипт запускає `npm ci`, тести Rust, збирає NSIS-пакет разом із підписом
+`.sig`, копіює поточну версію до `Installers\windows\` (видаляючи файли
+старіших версій) і записує `SHA256SUMS.txt`. `build-windows.ps1` збирає той
+самий пакет; якщо ключ не задано, він автоматично додає `--no-sign` і
 попереджає про відсутність `.sig`.
 
-Результат (у `src-tauri\target\release\bundle\` і скопійовано в
+Результат (у `src-tauri\target\release\bundle\nsis\` і скопійовано в
 `Installers\windows\`):
 
 ```
 Lumen_<версія>_x64-setup.exe
 Lumen_<версія>_x64-setup.exe.sig
-Lumen_<версія>_x64_en-US.msi
-Lumen_<версія>_x64_en-US.msi.sig
 SHA256SUMS.txt
 ```
 
@@ -108,7 +116,7 @@ SHA256SUMS.txt
 ```powershell
 .\Installers\windows\build-windows.ps1
 # або напряму:
-npm run tauri build -- --bundles nsis,msi --no-sign
+npm run tauri build -- --bundles nsis --no-sign
 ```
 
 ### Linux
@@ -161,7 +169,7 @@ tar -czf Lumen_v${version}_linux_x86_64.tar.gz -C release .
 CI формує `latest.json` із реальних `.sig` і публікує його разом з активами.
 Застосунок перевіряє оновлення під час запуску та в Налаштуваннях, показує
 прогрес, перевіряє підпис і перезапускається (на Windows запускається
-відповідний інсталятор NSIS/MSI).
+NSIS-інсталятор).
 
 ## Заміна наявного релізу
 
@@ -171,7 +179,7 @@ CI формує `latest.json` із реальних `.sig` і публікує �
 3. Встановіть свіжий `.exe` (або перетворіть нову збірку на реліз) і
    перевірте зміни в застосунку.
 4. Лише після цього видаліть старі активи з GitHub Release і завантажте нові
-   `.exe`, `.msi`, `*.sig`, `*.tar.gz`, `*.AppImage`, `lumen-linux-x86_64`,
+   `.exe`, `*.sig`, `*.tar.gz`, `*.AppImage`, `lumen-linux-x86_64`,
    `latest.json` та `SHA256SUMS.txt`. Якщо оновлюєте активи вручну,
    перегенеруйте `latest.json` скриптом `scripts/generate-latest-json.py`.
 
@@ -180,11 +188,11 @@ CI формує `latest.json` із реальних `.sig` і публікує �
 Підпис Authenticode засвідчує, що інсталятор створено саме вами й не був
 змінений після збірки. Скрипт `sign-windows.ps1` приймає шлях до `.pfx` і
 пароль (або змінні `LUMEN_CERT_PATH` / `LUMEN_CERT_PASSWORD`) і підписує
-вказаний `.exe` чи `.msi`. У CI крок підписування Authenticode ввімкнений лише
-за наявності секретів `WINDOWS_CERTIFICATE` і `WINDOWS_CERTIFICATE_PASSWORD`.
+вказаний `.exe`. У CI крок підписування Authenticode ввімкнений лише за
+наявності секретів `WINDOWS_CERTIFICATE` і `WINDOWS_CERTIFICATE_PASSWORD`.
 Це окремо від підписів оновлень Minisign: навіть без Authenticode-сертифіката
 автооновлення Lumen перевіряє справжність завантажених файлів і версію.
 У `.github/workflows/build.yml` кроки Authenticode-підписування підготовлені,
 але закоментовані: щоб увімкнути їх, додайте secrets `WINDOWS_CERTIFICATE` і
 `WINDOWS_CERTIFICATE_PASSWORD` та розкоментуйте відповідні кроки. Наразі CI
-публікує Windows-інсталятори без Authenticode-підпису.
+публікує Windows-інсталятор без Authenticode-підпису.

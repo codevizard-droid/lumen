@@ -11,17 +11,50 @@ import {
   RefreshCw,
   CheckCircle2,
   ChevronRight,
+  Terminal,
   X,
-  ArrowUpCircle,
 } from "lucide-react";
-import type { DeviceItem, DriverDetail } from "../lib/types";
+import type { DeviceItem, DriverDetail, Platform, PlatformInfo } from "../lib/types";
+import { riskLabel, riskStyles } from "../lib/utils";
 
 interface Props {
-  onDownload: (item: { title: string; url: string; source: string }) => void;
+  onDownload: (item: {
+    title: string;
+    url: string;
+    source: string;
+    hardwareId?: string;
+  }) => void;
+  /** Ask the backend for an install plan and open the confirmation (ADR-010). */
+  onInstall: (hardwareId: string) => void;
   onClose: () => void;
 }
 
-export function DriverSearchPanel({ onDownload, onClose }: Props) {
+/** The package file name, taken from the URL the backend resolved. */
+function fileNameFor(driver: DriverDetail, platform: Platform): string {
+  const url = driver.download_urls[0] ?? "";
+  const raw = url.split("/").pop()?.split("?")[0] ?? "";
+  let base = raw;
+  try {
+    base = decodeURIComponent(raw);
+  } catch {
+    // A malformed escape is not worth failing a download over.
+  }
+  if (base.includes(".")) return base;
+  // The catalogue title is a product name, not a file name.
+  return platform === "windows" ? `${driver.title}.cab` : driver.title;
+}
+
+const EXAMPLES: Record<Platform, string[]> = {
+  windows: ["PCI\\VEN_8086&DEV_1901", "USB\\VID_046D&PID_C52B", "HDAUDIO\\FUNC_01"],
+  // Only the proprietary NVIDIA module is a separate Linux package; AMD and
+  // Intel graphics run on the in-kernel driver.
+  linux: ["PCI\\VEN_10DE&DEV_1F95", "10DE"],
+  macos: [],
+  other: [],
+};
+
+export function DriverSearchPanel({ onDownload, onInstall, onClose }: Props) {
+  const [platform, setPlatform] = useState<PlatformInfo | null>(null);
   const [hardwareId, setHardwareId] = useState("");
   const [devices, setDevices] = useState<DeviceItem[]>([]);
   const [loadingDevices, setLoadingDevices] = useState(false);
@@ -32,7 +65,6 @@ export function DriverSearchPanel({ onDownload, onClose }: Props) {
   const [activeTab, setActiveTab] = useState<"manual" | "unknown" | "all">("manual");
   const [deviceSearch, setDeviceSearch] = useState("");
   const [selectedDriverInfo, setSelectedDriverInfo] = useState<DriverDetail | null>(null);
-  const [updatingDeviceIds, setUpdatingDeviceIds] = useState<Set<string>>(new Set());
 
   // Load system devices
   const loadDevices = async () => {
@@ -50,8 +82,28 @@ export function DriverSearchPanel({ onDownload, onClose }: Props) {
   };
 
   useEffect(() => {
+    invoke<PlatformInfo>("get_platform_info")
+      .then(setPlatform)
+      .catch((e) => console.error(e));
     loadDevices();
   }, []);
+
+  const isWindows = platform?.platform === "windows";
+  // ADR-010: automatic installation exists on Linux only, and only where the
+  // backend knows the package manager.
+  const canInstall = platform?.platform === "linux" && platform.available;
+  const examples = platform ? EXAMPLES[platform.platform] : EXAMPLES.windows;
+  const placeholder = isWindows
+    ? "Введіть ІД обладнання (наприклад: PCI\\VEN_8086&DEV_1901 або VEN_10DE)..."
+    : "Введіть PCI-ідентифікатор пристрою (наприклад: PCI\\VEN_10DE&DEV_1F95 або 10DE)...";
+
+  const subtitle = !platform
+    ? "Пошук драйверів для вашого обладнання"
+    : platform.platform === "windows"
+      ? "Пряме завантаження офіційних драйверів з Microsoft Update Catalog без виходу з додатка"
+      : platform.platform === "linux"
+        ? `Пакети з репозиторіїв вашого дистрибутива (${platform.driver_source}). Встановлення — у додатку, від імені адміністратора.`
+        : `Центр драйверів не має джерела для платформи ${platform.platform_label}.`;
 
   const handleSearch = async (idToSearch?: string) => {
     const target = (idToSearch || hardwareId).trim();
@@ -73,31 +125,6 @@ export function DriverSearchPanel({ onDownload, onClose }: Props) {
       setError("Помилка при пошуку драйверів: " + String(e));
     } finally {
       setSearching(false);
-    }
-  };
-
-  const handleCheckDriverUpdate = async (dev: DeviceItem) => {
-    setUpdatingDeviceIds((prev) => new Set([...prev, dev.hardware_ids[0]]));
-    try {
-      const results = await invoke<DriverDetail[]>("check_driver_updates", {
-        hardwareId: dev.hardware_ids[0],
-      });
-      if (results.length === 0) {
-        setError(`Оновлень драйверів для "${dev.name}" не знайдено.`);
-      } else {
-        setSearchedId(dev.hardware_ids[0]);
-        setDrivers(results);
-        setActiveTab("manual");
-      }
-    } catch (e) {
-      console.error(e);
-      setError("Помилка при перевірці оновлень драйверів: " + String(e));
-    } finally {
-      setUpdatingDeviceIds((prev) => {
-        const next = new Set(prev);
-        next.delete(dev.hardware_ids[0]);
-        return next;
-      });
     }
   };
 
@@ -124,9 +151,7 @@ export function DriverSearchPanel({ onDownload, onClose }: Props) {
                 За ID обладнання
               </span>
             </h2>
-            <p className="text-xs text-muted">
-              Пряме завантаження офіційних та вендорських драйверів (Microsoft Update Catalog, прямі пакети) без виходу з додатка
-            </p>
+            <p className="text-xs text-muted">{subtitle}</p>
           </div>
         </div>
 
@@ -192,7 +217,7 @@ export function DriverSearchPanel({ onDownload, onClose }: Props) {
               type="text"
               value={hardwareId}
               onChange={(e) => setHardwareId(e.target.value)}
-              placeholder="Введіть ІД обладнання (наприклад: PCI\VEN_8086&DEV_1901 або VEN_10DE)..."
+              placeholder={placeholder}
               className="w-full rounded-2xl border border-border/60 bg-surface/70 px-5 py-4 pl-12 pr-32 text-sm text-text placeholder-muted/60 shadow-lg backdrop-blur-md outline-none transition focus:border-purple/60 focus:ring-2 focus:ring-purple/20"
             />
             <Cpu className="absolute left-4 h-5 w-5 text-muted" />
@@ -218,8 +243,10 @@ export function DriverSearchPanel({ onDownload, onClose }: Props) {
 
           {/* Quick suggestions */}
           <div className="mt-3 flex flex-wrap items-center gap-2 px-1 text-xs text-muted">
-            <span className="font-medium text-muted/80">Приклади форматів:</span>
-            {["PCI\\VEN_8086&DEV_1901", "USB\\VID_046D&PID_C52B", "HDAUDIO\\FUNC_01"].map((ex) => (
+            {examples.length > 0 && (
+              <span className="font-medium text-muted/80">Приклади форматів:</span>
+            )}
+            {examples.map((ex) => (
               <button
                 key={ex}
                 type="button"
@@ -241,7 +268,9 @@ export function DriverSearchPanel({ onDownload, onClose }: Props) {
         <div className="w-full rounded-2xl border border-border/50 bg-surface/40 p-4">
           <div className="mb-3 flex items-center justify-between">
             <span className="text-xs text-muted">
-              Пристрої системи з відсутніми або пошкодженими драйверами (помилки диспетчера пристроїв)
+              {isWindows
+                ? "Пристрої системи з відсутніми або пошкодженими драйверами (помилки диспетчера пристроїв)"
+                : "Пристрої, до яких не прив'язано драйвер ядра"}
             </span>
             <button
               onClick={loadDevices}
@@ -275,37 +304,20 @@ export function DriverSearchPanel({ onDownload, onClose }: Props) {
                       <p className="mt-0.5 font-mono text-[11px] text-purple/80">
                         {dev.hardware_ids[0] || "ІД відсутній"}
                       </p>
-                      <p className="mt-0.5 font-mono text-[11px] text-muted">
-                        Поточна версія: {dev.driver_version || "N/A"}
-                      </p>
                     </div>
                   </div>
 
                   {dev.hardware_ids.length > 0 && (
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => {
-                          setHardwareId(dev.hardware_ids[0]);
-                          handleSearch(dev.hardware_ids[0]);
-                        }}
-                        className="flex items-center gap-1 rounded-lg bg-purple/15 border border-purple/30 px-3 py-1.5 text-xs font-medium text-purple hover:bg-purple/25"
-                      >
-                        Знайти драйвер
-                        <ChevronRight className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        onClick={() => handleCheckDriverUpdate(dev)}
-                        disabled={updatingDeviceIds.has(dev.hardware_ids[0])}
-                        className="flex items-center gap-1 rounded-lg border border-border/60 bg-surface px-3 py-1.5 text-xs text-muted hover:text-text hover:border-purple/40 transition disabled:opacity-50"
-                        title="Перевірити оновлення драйверів"
-                      >
-                        {updatingDeviceIds.has(dev.hardware_ids[0]) ? (
-                          <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <ArrowUpCircle className="h-3.5 w-3.5" />
-                        )}
-                      </button>
-                    </div>
+                    <button
+                      onClick={() => {
+                        setHardwareId(dev.hardware_ids[0]);
+                        handleSearch(dev.hardware_ids[0]);
+                      }}
+                      className="flex items-center gap-1 rounded-lg bg-purple/15 border border-purple/30 px-3 py-1.5 text-xs font-medium text-purple hover:bg-purple/25"
+                    >
+                      Знайти драйвер
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
                   )}
                 </div>
               ))}
@@ -360,30 +372,16 @@ export function DriverSearchPanel({ onDownload, onClose }: Props) {
                 </div>
 
                 {dev.hardware_ids.length > 0 && (
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => {
-                        setHardwareId(dev.hardware_ids[0]);
-                        handleSearch(dev.hardware_ids[0]);
-                      }}
-                      className="shrink-0 flex items-center gap-1 rounded-lg bg-surface border border-border/60 px-2.5 py-1 text-xs text-muted hover:text-text hover:border-purple/40 transition"
-                    >
-                      Пошук
-                      <ChevronRight className="h-3 w-3" />
-                    </button>
-                    <button
-                      onClick={() => handleCheckDriverUpdate(dev)}
-                      disabled={updatingDeviceIds.has(dev.hardware_ids[0])}
-                      className="shrink-0 flex items-center gap-1 rounded-lg border border-border/60 bg-surface px-2.5 py-1 text-xs text-muted hover:text-text hover:border-purple/40 transition disabled:opacity-50"
-                      title="Перевірити оновлення драйверів"
-                    >
-                      {updatingDeviceIds.has(dev.hardware_ids[0]) ? (
-                        <RefreshCw className="h-3 w-3 animate-spin" />
-                      ) : (
-                        <ArrowUpCircle className="h-3 w-3" />
-                      )}
-                    </button>
-                  </div>
+                  <button
+                    onClick={() => {
+                      setHardwareId(dev.hardware_ids[0]);
+                      handleSearch(dev.hardware_ids[0]);
+                    }}
+                    className="shrink-0 flex items-center gap-1 rounded-lg bg-surface border border-border/60 px-2.5 py-1 text-xs text-muted hover:text-text hover:border-purple/40"
+                  >
+                    Пошук
+                    <ChevronRight className="h-3 w-3" />
+                  </button>
                 )}
               </div>
             ))}
@@ -400,6 +398,9 @@ export function DriverSearchPanel({ onDownload, onClose }: Props) {
           </div>
           <p className="text-[11px] text-red-200/70 pl-6">
             Порада: Спробуйте вибрати пристрій зі списку "Всі пристрої" нижче — система автоматично розпізнає потрібну частину ID (VEN_xxxx DEV_xxxx) та знайде сумісний пакет.
+            {platform?.platform === "linux" && (
+              <> На Linux окремий пакет має лише пропрієтарний драйвер NVIDIA; для AMD та Intel драйвер уже в ядрі — оновіть систему.</>
+            )}
           </p>
         </div>
       )}
@@ -409,7 +410,7 @@ export function DriverSearchPanel({ onDownload, onClose }: Props) {
         <div className="mt-8 w-full">
           <div className="mb-3 flex items-center justify-between">
             <h3 className="text-sm font-medium text-text flex items-center gap-2">
-              Знайдені офіційні драйвери ({drivers.length})
+              Знайдені драйвери ({drivers.length})
               <span className="text-xs font-normal text-muted">
                 для <code className="font-mono text-purple">{searchedId}</code>
               </span>
@@ -442,7 +443,19 @@ export function DriverSearchPanel({ onDownload, onClose }: Props) {
                       <div className="flex items-center gap-2 flex-wrap">
                         <h4 className="text-sm font-semibold text-text">{drv.title}</h4>
                         <span className="rounded-md bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-medium text-emerald-400">
-                          Official • Microsoft Catalog
+                          {drv.trust === "official"
+                            ? "Official"
+                            : drv.trust === "verified"
+                              ? "Verified"
+                              : "Community"}{" "}
+                          • {drv.source}
+                        </span>
+                        <span
+                          className={`rounded-md border px-2 py-0.5 text-[10px] font-medium ${
+                            riskStyles[drv.risk] ?? riskStyles.caution
+                          }`}
+                        >
+                          {riskLabel(drv.risk, "uk")}
                         </span>
                       </div>
 
@@ -464,9 +477,12 @@ export function DriverSearchPanel({ onDownload, onClose }: Props) {
                         )}
                       </div>
 
-                      <div className="flex items-center gap-1.5 pt-1">
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
                         <span className="rounded bg-surface/80 border border-border/40 px-2 py-0.5 text-[11px] text-muted">
-                          {drv.products || "Всі версії Windows"}
+                          {drv.products || (isWindows ? "Всі версії Windows" : "Linux")}
+                        </span>
+                        <span className="rounded bg-surface/80 border border-border/40 px-2 py-0.5 text-[11px] text-muted">
+                          {drv.classification}
                         </span>
                       </div>
                     </div>
@@ -481,19 +497,44 @@ export function DriverSearchPanel({ onDownload, onClose }: Props) {
                       </button>
 
                       {directUrl ? (
-                        <button
-                          onClick={() =>
-                            onDownload({
-                              title: `${drv.title}.cab`,
-                              url: directUrl,
-                              source: "Microsoft Update Catalog",
-                            })
-                          }
-                          className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-purple to-blue px-4 py-2 text-xs font-semibold text-bg shadow-md transition hover:opacity-90"
-                        >
-                          <Download className="h-3.5 w-3.5" />
-                          Завантажити в додаток
-                        </button>
+                        <>
+                          <button
+                            onClick={() =>
+                              onDownload({
+                                title: fileNameFor(drv, platform?.platform ?? "other"),
+                                url: directUrl,
+                                source: drv.source,
+                                // Only Linux can install; on other platforms the
+                                // download is a plain file (ADR-010).
+                                hardwareId: canInstall
+                                  ? drv.hardware_id || searchedId || undefined
+                                  : undefined,
+                              })
+                            }
+                            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold shadow-md transition hover:opacity-90 ${
+                              canInstall
+                                ? "border border-border/60 bg-surface text-muted hover:text-text"
+                                : "bg-gradient-to-r from-purple to-blue text-bg"
+                            }`}
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            {canInstall ? "Завантажити" : "Завантажити в додаток"}
+                          </button>
+
+                          {canInstall && (
+                            <button
+                              onClick={() =>
+                                onInstall(drv.hardware_id || searchedId || "")
+                              }
+                              disabled={!(drv.hardware_id || searchedId)}
+                              title="Завантажити (за потреби) і встановити від імені адміністратора"
+                              className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-purple to-blue px-4 py-2 text-xs font-semibold text-bg shadow-md transition hover:opacity-90 disabled:opacity-40"
+                            >
+                              <Terminal className="h-3.5 w-3.5" />
+                              Встановити
+                            </button>
+                          )}
+                        </>
                       ) : (
                         <span className="text-xs text-muted">Посилання готується</span>
                       )}
@@ -555,24 +596,44 @@ export function DriverSearchPanel({ onDownload, onClose }: Props) {
                 </div>
 
                 <div>
+                  <span className="text-muted">Джерело:</span>
+                  <p className="mt-0.5 font-medium text-text">{selectedDriverInfo.source}</p>
+                </div>
+
+                <div>
                   <span className="text-muted">Підтримувані операційні системи:</span>
                   <div className="mt-1 rounded-lg border border-border/40 bg-bg/50 p-2 text-text/90">
-                    {selectedDriverInfo.products || "Windows 10 / Windows 11"}
+                    {selectedDriverInfo.products || (isWindows ? "Windows 10 / Windows 11" : "Linux")}
                   </div>
                 </div>
 
                 <div>
-                  <span className="text-muted">Прямі посилання завантаження (.cab):</span>
+                  <span className="text-muted">
+                    Прямі посилання завантаження{isWindows ? " (.cab / .msu)" : ""}:
+                  </span>
                   <div className="mt-1 max-h-24 overflow-y-auto rounded-lg border border-border/40 bg-bg/50 p-2 font-mono text-[11px] text-purple/90 break-all">
                     {selectedDriverInfo.download_urls.join("\n")}
                   </div>
                 </div>
 
                 <div className="rounded-xl bg-purple/10 border border-purple/20 p-3 text-purple-300">
-                  <p className="font-medium">Як встановити завантажений .cab драйвер:</p>
-                  <p className="mt-1 text-[11px] text-purple-200/80">
-                    Розпакуйте .cab файл або відкрийте Диспетчер пристроїв Windows → Оновити драйвер → Знайти драйвери на цьому комп'ютері → виберіть теку з файлом.
-                  </p>
+                  <p className="font-medium">Встановлення:</p>
+                  {isWindows ? (
+                    <p className="mt-1 text-[11px] text-purple-200/80">
+                      Розпакуйте .cab файл або відкрийте Диспетчер пристроїв Windows → Оновити драйвер → Знайти драйвери на цьому комп'ютері → виберіть теку з файлом.
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-[11px] text-purple-200/80">
+                      Натисніть «Встановити» на картці драйвера: Lumen повторно перевірить
+                      актуальну версію, завантажить пакет і встановить його від імені
+                      адміністратора (pkexec, або термінал, якщо агента polkit немає). Після
+                      встановлення перезавантажте систему. Вручну:{" "}
+                      <code className="font-mono text-purple-200">
+                        {selectedDriverInfo.install_command}
+                      </code>
+                      .
+                    </p>
+                  )}
                 </div>
               </div>
 

@@ -99,8 +99,8 @@ impl Database {
         
         sqlx::query(
             r#"
-            INSERT INTO download_tasks (id, title, url, total_bytes, downloaded_bytes, status, speed, path, error, progress, artifact, retry_count, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO download_tasks (id, title, url, total_bytes, downloaded_bytes, status, speed, path, error, progress, artifact, retry_count, driver_hardware_id, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 title = excluded.title,
                 url = excluded.url,
@@ -113,6 +113,7 @@ impl Database {
                 progress = excluded.progress,
                 artifact = excluded.artifact,
                 retry_count = excluded.retry_count,
+                driver_hardware_id = excluded.driver_hardware_id,
                 updated_at = excluded.updated_at
             "#,
         )
@@ -128,6 +129,7 @@ impl Database {
         .bind(task.progress)
         .bind(&artifact_json)
         .bind(task.retry_count as i64)
+        .bind(&task.driver_hardware_id)
         .bind(task.created_at.unwrap_or_else(|| Utc::now()))
         .bind(Utc::now())
         .execute(&self.pool)
@@ -140,7 +142,7 @@ impl Database {
     #[allow(dead_code)]
     pub async fn get_download_task(&self, id: &str) -> DbResult<Option<DownloadTask>> {
         let row = sqlx::query(
-            "SELECT id, title, url, total_bytes, downloaded_bytes, status, speed, path, error, progress, artifact, retry_count, created_at, completed_at FROM download_tasks WHERE id = ?"
+            "SELECT id, title, url, total_bytes, downloaded_bytes, status, speed, path, error, progress, artifact, retry_count, driver_hardware_id, created_at, completed_at FROM download_tasks WHERE id = ?"
         )
         .bind(id)
         .fetch_optional(&self.pool)
@@ -152,7 +154,7 @@ impl Database {
     /// Get all download tasks
     pub async fn get_all_download_tasks(&self) -> DbResult<Vec<DownloadTask>> {
         let rows = sqlx::query(
-            "SELECT id, title, url, total_bytes, downloaded_bytes, status, speed, path, error, progress, artifact, retry_count, created_at, completed_at FROM download_tasks ORDER BY created_at DESC"
+            "SELECT id, title, url, total_bytes, downloaded_bytes, status, speed, path, error, progress, artifact, retry_count, driver_hardware_id, created_at, completed_at FROM download_tasks ORDER BY created_at DESC"
         )
         .fetch_all(&self.pool)
         .await?;
@@ -164,7 +166,7 @@ impl Database {
     pub async fn get_active_download_tasks(&self) -> DbResult<Vec<DownloadTask>> {
         let rows = sqlx::query(
             r#"
-            SELECT id, title, url, total_bytes, downloaded_bytes, status, speed, path, error, progress, artifact, retry_count, created_at, completed_at 
+            SELECT id, title, url, total_bytes, downloaded_bytes, status, speed, path, error, progress, artifact, retry_count, driver_hardware_id, created_at, completed_at 
             FROM download_tasks 
             WHERE status IN ('queued', 'downloading', 'paused')
             ORDER BY created_at ASC
@@ -222,6 +224,18 @@ impl Database {
             "UPDATE download_tasks SET status = 'failed', error = ?, speed = 0.0, updated_at = ? WHERE id = ?"
         )
         .bind(error)
+        .bind(Utc::now())
+        .bind(id)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Mark task as cancelled
+    pub async fn mark_task_cancelled(&self, id: &str) -> DbResult<()> {
+        sqlx::query(
+            "UPDATE download_tasks SET status = 'cancelled', speed = 0.0, updated_at = ? WHERE id = ?"
+        )
         .bind(Utc::now())
         .bind(id)
         .execute(&self.pool)
@@ -307,13 +321,11 @@ impl Database {
 }
 
 fn row_to_download_task(row: sqlx::sqlite::SqliteRow) -> DownloadTask {
-    let artifact_json: String = row.get("artifact");
-    let artifact = if artifact_json.is_empty() {
-        None
-    } else {
-        serde_json::from_str(&artifact_json).ok()
-    };
-    
+    let artifact_json: Option<String> = row.get("artifact");
+    let artifact = artifact_json
+        .filter(|json| !json.is_empty())
+        .and_then(|json| serde_json::from_str(&json).ok());
+
     DownloadTask {
         id: row.get("id"),
         title: row.get("title"),
@@ -327,6 +339,7 @@ fn row_to_download_task(row: sqlx::sqlite::SqliteRow) -> DownloadTask {
         progress: row.get("progress"),
         artifact,
         retry_count: row.get::<i64, _>("retry_count") as u32,
+        driver_hardware_id: row.get("driver_hardware_id"),
         created_at: row.get("created_at"),
         completed_at: row.get("completed_at"),
     }

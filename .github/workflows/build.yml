@@ -127,7 +127,7 @@ jobs:
           retention-days: 3
 
   windows:
-    name: Windows (NSIS + MSI)
+    name: Windows (NSIS)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -149,7 +149,7 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: npm run tauri build -- --bundles nsis,msi
+        run: npm run tauri build -- --bundles nsis
 
       # ---------------------------------------------------------------------
       # Optional code signing.
@@ -178,7 +178,7 @@ jobs:
       #     LUMEN_CERT_PATH: ${{ runner.temp }}\cert.pfx
       #     LUMEN_CERT_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
       #   run: |
-      #     Get-ChildItem src-tauri\target\release\bundle -Recurse -Include *.exe,*.msi |
+      #     Get-ChildItem src-tauri\target\release\bundle\nsis -Recurse -Include *.exe |
       #       ForEach-Object { .\Installers\windows\sign-windows.ps1 -Path $_.FullName }
       # ---------------------------------------------------------------------
 
@@ -189,8 +189,6 @@ jobs:
           path: |
             src-tauri/target/release/bundle/nsis/*.exe
             src-tauri/target/release/bundle/nsis/*.exe.sig
-            src-tauri/target/release/bundle/msi/*.msi
-            src-tauri/target/release/bundle/msi/*.msi.sig
           if-no-files-found: error
           # Keep Actions storage small on the free plan: artifacts are only
           # needed between the build jobs and the release job, and are deleted
@@ -222,8 +220,16 @@ jobs:
           UPDATE_NOTES: |
             Lumen 0.1.6 — автооновлення Lumen із перевіркою підпису Minisign.
             Перевірка оновлень під час запуску та вручну в Налаштуваннях,
-            завантаження з прогресом і перезапуск. Також виправлено діалоги
-            вибору теки та збереження налаштувань.
+            завантаження з прогресом і перезапуск.
+            Центр драйверів тепер платформний: на Linux — пакети з
+            репозиторіїв дистрибутива (Arch, Debian/Ubuntu, Fedora) з
+            підтверджуваним встановленням від імені адміністратора через
+            pkexec або термінал; на Windows — Microsoft Update Catalog.
+            Завантаження зберігаються в SQLite й відновлюються після
+            перезапуску, скасування питає підтвердження, завершені записи
+            можна видалити зі списку. Windows MSI більше не збирається —
+            лише NSIS .exe. Також виправлено діалоги вибору теки та
+            збереження налаштувань.
         run: python3 scripts/generate-latest-json.py
 
       - name: Generate checksums
@@ -275,7 +281,9 @@ jobs:
             - 17 провайдерів пошуку, зокрема Winget, Flathub, Softpedia,
               SourceForge, PyPI, npm, crates.io, Snapcraft, Microsoft Store
             - **Центр драйверів**: пошук за Hardware ID, сканування пристроїв,
-              перевірка оновлень драйверів
+              перевірка оновлень драйверів; на Linux — пакети дистрибутива
+              (Arch, Debian/Ubuntu, Fedora) і встановлення з підтвердженням
+              через pkexec або термінал
             - **Оновлення програм**: перевірка доступних оновлень через
               pacman/checkupdates і AUR, APT, DNF, Zypper, Flatpak, Snap та
               Winget; показ команди оновлення для копіювання
@@ -285,9 +293,11 @@ jobs:
             - **Автооновлення Lumen**: перевірка нового релізу під час запуску
               (і вручну в Налаштуваннях), завантаження та встановлення з
               перевіркою підпису Minisign; `latest.json` публікується в релізі
+              (працює після публічного доступу до релізів або через дзеркало)
             - Виправлено діалоги вибору теки та збереження налаштувань
             - Завантаження прямо в застосунку: прогрес, швидкість,
-              пауза/продовження, скасування
+              пауза/продовження, скасування з підтвердженням, видалення
+              завершених записів зі списку та збереження черги в SQLite
             - Файли зберігаються в системну теку завантажень: `Downloads/Lumen`
             - Інтерфейс англійською, українською та російською
 
@@ -295,7 +305,7 @@ jobs:
 
             | Платформа | Файли |
             | --- | --- |
-            | Windows 10/11 (x64) | `Lumen_0.1.6_x64-setup.exe` (NSIS), `Lumen_0.1.6_x64_en-US.msi` |
+            | Windows 10/11 (x64) | `Lumen_0.1.6_x64-setup.exe` (NSIS) |
             | Linux (x86_64) | `Lumen_v0.1.6_linux_x86_64.tar.gz` (бінарник + скрипти), `Lumen_0.1.6_amd64.AppImage`, `lumen-linux-x86_64` |
 
             `tar.gz` — повний набір без AppImage: автономний бінарник `lumen`,
@@ -309,7 +319,7 @@ jobs:
 
             ### Встановлення
 
-            - **Windows:** запустіть `setup.exe` (не потребує прав адміністратора) або `msi`.
+            - **Windows:** запустіть `setup.exe` (не потребує прав адміністратора).
             - **Linux (Arch та інші):**
               ```bash
               tar -xzf Lumen_v0.1.6_linux_x86_64.tar.gz
@@ -328,7 +338,9 @@ jobs:
             Застосунок сам перевіряє `latest.json` при запуску, пропонує
             встановити нову версію й перезапускається після перевірки
             підпису Minisign. Той самий ключ підписує `AppImage`, автономний
-            бінарник і Windows-інсталятори.
+            бінарник і Windows NSIS-інсталятор. Поки репозиторій приватний,
+            GitHub віддає 404 на `latest.json`; автооновлення запрацює після
+            відкриття репозиторію або публікації активів у публічному дзеркалі.
 
             ### Цілісність файлів
 

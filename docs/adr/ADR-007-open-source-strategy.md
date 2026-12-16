@@ -1,11 +1,11 @@
 # ADR-007: Open-source strategy and licence
 
-Status: PROPOSED
+Status: SUPERSEDED
 Date: 2026-11-25
 Record type: Prospective
 Implemented in: —
 Supersedes: —
-Superseded by: —
+Superseded by: [ADR-011](ADR-011-license-agpl.md)
 
 > **This ADR is not binding until the project owner replies `APPROVED` with a
 > chosen option.** Until then, the repository remains under default copyright

@@ -6,7 +6,7 @@
 ```
 Installers/
 ├── linux/      інструкції, install.sh, uninstall.sh, іконка
-├── windows/    скрипти збірки та підписування NSIS/MSI
+├── windows/    скрипти збірки та підписування NSIS
 └── README.md   цей файл
 ```
 
@@ -48,22 +48,33 @@ AppImage.
 
 | Файл | Опис |
 | --- | --- |
-| `Lumen_<версія>_x64-setup.exe` | Інсталятор NSIS (рекомендовано) |
-| `Lumen_<версія>_x64_en-US.msi` | Пакет MSI для керованого розгортання |
-| `*.exe.sig`, `*.msi.sig` | Підписи Minisign для автооновлення |
+| `Lumen_<версія>_x64-setup.exe` | Інсталятор NSIS (єдиний формат для Windows) |
+| `*.exe.sig` | Підпис Minisign для автооновлення |
 | `windows/build-release.ps1` | Скрипт релізної збірки |
 | `windows/build-windows.ps1` | Скрипт локальної збірки |
-| `windows/sign-windows.ps1` | Допоміжний скрипт підпису Authenticode |
+| `windows/sign-windows.ps1` | Допоміжний скрипт підпису Authenticode (необов'язково) |
 | `windows/README.md` | Деталі збірки та підписування |
 
+MSI (WiX) більше не збирається й не публікується.
+
 Windows-інсталятори збираються на `windows-latest` через GitHub Actions (Tauri
-не кросплатформено збирає їх з Linux).
+не кросплатформно збирає їх з Linux).
 
 - Локальна збірка: `Installers/windows/build-release.ps1`
 - Збірка в CI: `.github/workflows/build.yml` (артефакти та GitHub Release на
   тегах `v*`)
 - Деталі: [`windows/README.md`](windows/README.md)
 - Завантаження зберігаються в `%USERPROFILE%\Downloads\Lumen`
+
+## Автооновлення
+
+Реліз містить `latest.json` і `.sig`-підписи Minisign. Застосунок перевіряє
+оновлення під час запуску та в Налаштуваннях. GitHub Releases download URL не
+приймає авторизацію: поки репозиторій приватний, `latest.json` повертає 404 і
+автооновлення недоступне. Воно запрацює після відкриття репозиторію або
+публікації активів у публічному дзеркалі (див.
+[`windows/README.md`](windows/README.md)). Деталі рішення —
+[`docs/adr/ADR-012-minisign-auto-update.md`](../docs/adr/ADR-012-minisign-auto-update.md).
 
 ## Контрольні суми
 

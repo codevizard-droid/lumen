@@ -1,14 +1,13 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Builds the Lumen Windows installers (NSIS .exe and/or MSI).
+    Builds the Lumen Windows installer (NSIS .exe).
 
 .DESCRIPTION
     Verifies the toolchain, installs npm dependencies and runs the Tauri
     bundler. Produces (under the Cargo target dir, which honours
     $env:CARGO_TARGET_DIR):
         <target>\release\bundle\nsis\*.exe (+ .exe.sig when signed)
-        <target>\release\bundle\msi\*.msi (+ .msi.sig when signed)
 
     With $env:TAURI_SIGNING_PRIVATE_KEY and
     $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD set, the updater artifacts are
@@ -17,7 +16,7 @@
     missing (such a build cannot be used for auto-updates).
 
 .PARAMETER Bundle
-    Which bundles to build: nsis, msi, or all (default).
+    Which bundles to build: nsis or all (default; MSI is no longer built).
 
 .PARAMETER SkipInstall
     Skip `npm ci` (useful for repeated builds).
@@ -30,7 +29,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('nsis', 'msi', 'all')]
+    [ValidateSet('nsis', 'all')]
     [string]$Bundle = 'all',
 
     [switch]$SkipInstall
@@ -97,7 +96,7 @@ try {
         Pop-Location
     }
 
-    $bundles = if ($Bundle -eq 'all') { 'nsis,msi' } else { $Bundle }
+    $bundles = 'nsis'
     Write-Step "Building bundles: $bundles"
 
     $tauriArgs = @('run', 'tauri', 'build', '--', '--bundles', $bundles)
@@ -117,11 +116,9 @@ try {
     $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $repoRoot 'src-tauri\target' }
     $bundleDir = Join-Path $targetDir 'release\bundle'
     $artifacts = @()
-    foreach ($kind in @('nsis', 'msi')) {
-        $dir = Join-Path $bundleDir $kind
-        if (Test-Path $dir) {
-            $artifacts += Get-ChildItem $dir -File | Where-Object { $_.Name -match '\.(exe|msi)(\.sig)?$' }
-        }
+    $dir = Join-Path $bundleDir 'nsis'
+    if (Test-Path $dir) {
+        $artifacts += Get-ChildItem $dir -File | Where-Object { $_.Name -match '\.exe(\.sig)?$' }
     }
 
     if ($artifacts.Count -eq 0) {

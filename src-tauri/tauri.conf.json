@@ -42,10 +42,6 @@
       "timestampUrl": "http://timestamp.digicert.com",
       "webviewInstallMode": {
         "type": "embedBootstrapper"
-      },
-      "wix": {
-        "language": "en-US",
-        "upgradeCode": "D6C8F0E0-8A3F-4E5B-9C7A-2F4E8B1D6A9C"
       }
     },
     "linux": {

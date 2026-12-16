@@ -60,6 +60,7 @@ export interface DownloadTask {
   progress: number;
   artifact: ResolvedArtifact | null;
   retry_count: number;
+  driver_hardware_id: string | null;
   created_at: string | null;
   completed_at: string | null;
 }
@@ -86,6 +87,50 @@ export interface DriverDetail {
   download_urls: string[];
   hardware_id: string;
   score: number;
+  source: string;
+  trust: TrustLevel;
+  risk: string;
+  install_command: string;
+}
+
+export type Platform = "windows" | "linux" | "macos" | "other";
+export type DistroFamily = "arch" | "debian" | "fedora" | "other";
+
+export interface PlatformInfo {
+  platform: Platform;
+  platform_label: string;
+  family: DistroFamily;
+  driver_source: string;
+  install_command: string;
+  available: boolean;
+}
+
+export interface InstallPlan {
+  hardware_id: string;
+  title: string;
+  version: string;
+  source: string;
+  url: string;
+  file_name: string;
+  family: DistroFamily;
+  command: string;
+  downloaded: boolean;
+}
+
+export interface InstallOutcome {
+  status: "installed" | "failed" | "manual" | string;
+  message: string;
+}
+
+export interface InstallStatusEvent {
+  hardware_id: string;
+  stage: string;
+  message: string | null;
+}
+
+export interface InstallLogEvent {
+  hardware_id: string;
+  line: string;
 }
 
 export interface SoftwareUpdate {

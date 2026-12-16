@@ -58,7 +58,6 @@ def main() -> int:
         }
 
     nsis = f"Lumen_{version}_x64-setup.exe"
-    msi = f"Lumen_{version}_x64_en-US.msi"
     appimage = f"Lumen_{version}_amd64.AppImage"
     standalone = "lumen-linux-x86_64"
 
@@ -73,7 +72,6 @@ def main() -> int:
         # NSIS installer.
         "windows-x86_64": nsiss_entry,
         "windows-x86_64-nsis": nsiss_entry,
-        "windows-x86_64-msi": platform_entry(msi),
     }
 
     notes = os.environ.get("UPDATE_NOTES") or (

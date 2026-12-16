@@ -12,7 +12,7 @@
     after the certificate expires.
 
 .PARAMETER Path
-    One or more files to sign (.exe, .msi, .dll).
+    One or more files to sign (.exe, .dll).
 
 .PARAMETER CertificatePath
     Path to a .pfx file. Defaults to $env:LUMEN_CERT_PATH.
@@ -30,7 +30,7 @@
     .\sign-windows.ps1 -Path .\bundle\nsis\Lumen_0.1.0_x64-setup.exe -CertificatePath C:\keys\lumen.pfx
 
 .EXAMPLE
-    .\sign-windows.ps1 -Path .\bundle\msi\Lumen_0.1.0_x64_en-US.msi -Thumbprint ABC123...
+    .\sign-windows.ps1 -Path .\bundle\nsis\Lumen_0.1.6_x64-setup.exe -Thumbprint ABC123...
 #>
 [CmdletBinding(DefaultParameterSetName = 'Pfx')]
 param(

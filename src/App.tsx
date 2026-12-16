@@ -6,6 +6,7 @@ import { AlertCircle, ArrowLeft, ArrowUpCircle, AppWindow, Boxes, Cpu, Download,
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CategoryPills } from "./components/CategoryPills";
 import { DownloadDrawer } from "./components/DownloadDrawer";
+import { DriverInstallDialog } from "./components/DriverInstallDialog";
 import { DriverSearchPanel } from "./components/DriverSearchPanel";
 import { FileTile } from "./components/FileTile";
 import { FilterBar } from "./components/FilterBar";
@@ -18,7 +19,7 @@ import { SoftwareUpdatesPanel } from "./components/SoftwareUpdatesPanel";
 import { SourceDialog } from "./components/SourceDialog";
 import { TorrentDetailsDialog } from "./components/TorrentDetailsDialog";
 import { UpdateDialog } from "./components/UpdateDialog";
-import type { DownloadTask, FileGroup, GroupKind, LumenUpdateEvent, LumenUpdateInfo, SourceOption, ResolvedArtifact, ProviderStatus, TorrentTask, TorrentDetails } from "./lib/types";
+import type { DownloadTask, FileGroup, GroupKind, InstallLogEvent, InstallOutcome, InstallPlan, InstallStatusEvent, LumenUpdateEvent, LumenUpdateInfo, SourceOption, ResolvedArtifact, ProviderStatus, TorrentTask, TorrentDetails } from "./lib/types";
 import { copyToClipboard } from "./lib/utils";
 import { t, type Language } from "./lib/i18n";
 
@@ -59,6 +60,14 @@ export default function App() {
     downloaded: number;
     total: number | null;
   } | null>(null);
+  // Driver install (ADR-010). The backend owns the package and the command;
+  // this state only renders the plan, the log and the outcome.
+  const [installPlan, setInstallPlan] = useState<InstallPlan | null>(null);
+  const [installing, setInstalling] = useState(false);
+  const [installStage, setInstallStage] = useState<string | null>(null);
+  const [installLogs, setInstallLogs] = useState<string[]>([]);
+  const [installOutcome, setInstallOutcome] = useState<InstallOutcome | null>(null);
+  const [installError, setInstallError] = useState<string | null>(null);
   const [filters, setFilters] = useState<{
     minSize: number | null;
     maxSize: number | null;
@@ -114,6 +123,25 @@ export default function App() {
       }
     });
 
+    const unlistenRemoved = listen<string>("download-removed", (event) => {
+      setDownloads((prev) => prev.filter((t) => t.id !== event.payload));
+    });
+
+    const unlistenInstallStatus = listen<InstallStatusEvent>(
+      "driver-install-status",
+      (event) => {
+        setInstallStage(event.payload.stage);
+        const message = event.payload.message;
+        if (message) {
+          setInstallLogs((prev) => [...prev.slice(-999), `$ ${message}`]);
+        }
+      },
+    );
+
+    const unlistenInstallLog = listen<InstallLogEvent>("driver-install-log", (event) => {
+      setInstallLogs((prev) => [...prev.slice(-999), event.payload.line]);
+    });
+
     // Listen for torrent progress
     const unlistenTorrents = listen<TorrentTask>("torrent-progress", (event) => {
       setTorrents((prev) => {
@@ -147,6 +175,9 @@ export default function App() {
 
     return () => {
       unlisten.then((fn) => fn());
+      unlistenRemoved.then((fn) => fn());
+      unlistenInstallStatus.then((fn) => fn());
+      unlistenInstallLog.then((fn) => fn());
       unlistenTorrents.then((fn) => fn());
       window.removeEventListener("keydown", shortcut);
       if (toastTimer.current) window.clearTimeout(toastTimer.current);
@@ -185,6 +216,8 @@ export default function App() {
         url: artifact.url,
         title,
         saveDir: downloadDir || null,
+        artifact,
+        driverHardwareId: null,
       });
       setDownloads((prev) => [task, ...prev.filter((t) => t.id !== task.id)]);
       setSelectedGroup(null);
@@ -197,12 +230,25 @@ export default function App() {
     }
   };
 
-  const handleDriverDownload = async (item: { title: string; url: string; source: string }) => {
+  const handleDriverDownload = async (item: {
+    title: string;
+    url: string;
+    source: string;
+    hardwareId?: string;
+  }) => {
     try {
       const task = await invoke<DownloadTask>("start_download", {
         url: item.url,
         title: item.title,
         saveDir: downloadDir || null,
+        artifact: {
+          url: item.url,
+          filename: item.title,
+          content_type: null,
+          size: null,
+          risk: "caution",
+        },
+        driverHardwareId: item.hardwareId ?? null,
       });
       setDownloads((prev) => [task, ...prev.filter((t) => t.id !== task.id)]);
       setDrawerOpen(true);
@@ -286,6 +332,61 @@ export default function App() {
       setUpdateError(String(e));
       setUpdateInstalling(false);
       setUpdateProgress(null);
+    }
+  };
+
+  const resetInstall = () => {
+    setInstallPlan(null);
+    setInstallStage(null);
+    setInstallLogs([]);
+    setInstallOutcome(null);
+    setInstallError(null);
+  };
+
+  /** Resolve the package again and show the confirmation, nothing privileged yet. */
+  const requestDriverInstall = async (hardwareId: string) => {
+    if (installing) return;
+    setInstallPlan(null);
+    setInstallStage(null);
+    setInstallLogs([]);
+    setInstallOutcome(null);
+    setInstallError(null);
+    try {
+      const plan = await invoke<InstallPlan>("prepare_driver_install", { hardwareId });
+      setInstallPlan(plan);
+    } catch (e) {
+      setInstallError(String(e));
+    }
+  };
+
+  const confirmDriverInstall = async () => {
+    if (!installPlan || installing) return;
+    setInstalling(true);
+    setInstallError(null);
+    setInstallOutcome(null);
+    setInstallLogs([]);
+    try {
+      const outcome = await invoke<InstallOutcome>("install_driver", {
+        hardwareId: installPlan.hardware_id,
+        expectedUrl: installPlan.url,
+      });
+      setInstallOutcome(outcome);
+      if (outcome.status === "installed") {
+        notify("Драйвер встановлено. Перезавантажте систему.");
+      }
+    } catch (e) {
+      setInstallError(String(e));
+    } finally {
+      setInstalling(false);
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    try {
+      await invoke("delete_download", { id });
+      setDownloads((prev) => prev.filter((t) => t.id !== id));
+    } catch (e) {
+      notify(String(e));
     }
   };
 
@@ -520,6 +621,7 @@ export default function App() {
           {category === "driver" ? (
             <DriverSearchPanel
               onDownload={handleDriverDownload}
+              onInstall={requestDriverInstall}
               onClose={() => setCategory("all")}
             />
           ) : category === "updates" ? (
@@ -663,6 +765,10 @@ export default function App() {
         onPause={handlePause}
         onResume={handleResume}
         onCancel={handleCancel}
+        onDelete={handleDelete}
+        onInstall={(task) => {
+          if (task.driver_hardware_id) requestDriverInstall(task.driver_hardware_id);
+        }}
         onReveal={handleReveal}
         onTorrentPause={handleTorrentPause}
         onTorrentResume={handleTorrentResume}
@@ -719,6 +825,17 @@ export default function App() {
             setUpdateError(null);
           }
         }}
+      />
+
+      <DriverInstallDialog
+        plan={installPlan}
+        installing={installing}
+        stage={installStage}
+        logs={installLogs}
+        outcome={installOutcome}
+        error={installError}
+        onConfirm={confirmDriverInstall}
+        onClose={resetInstall}
       />
 
       <AnimatePresence>

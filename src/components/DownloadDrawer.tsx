@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertCircle,
@@ -8,6 +9,7 @@ import {
   Magnet,
   Pause,
   Play,
+  Terminal,
   Trash2,
   X,
 } from "lucide-react";
@@ -22,6 +24,8 @@ interface Props {
   onPause: (id: string) => void;
   onResume: (id: string) => void;
   onCancel: (id: string) => void;
+  onDelete: (id: string) => void;
+  onInstall: (task: DownloadTask) => void;
   onReveal: (path: string) => void;
   onTorrentPause: (id: string) => void;
   onTorrentResume: (id: string) => void;
@@ -44,11 +48,17 @@ function StatusText({ task }: { task: DownloadTask }) {
   if (task.status === "paused") {
     return <span className="text-yellow">Paused</span>;
   }
+  if (task.status === "cancelled") {
+    return <span className="text-muted">Cancelled</span>;
+  }
   if (task.status === "failed") {
     return <span className="text-red">{task.error ?? "Failed"}</span>;
   }
   return <span className="text-muted">{task.status}</span>;
 }
+
+/** Cancel discards the partial file, so it asks once before doing it. */
+const CONFIRM_MS = 4000;
 
 export function DownloadDrawer({
   open,
@@ -58,6 +68,8 @@ export function DownloadDrawer({
   onPause,
   onResume,
   onCancel,
+  onDelete,
+  onInstall,
   onReveal,
   onTorrentPause,
   onTorrentResume,
@@ -65,9 +77,36 @@ export function DownloadDrawer({
   onTorrentDetails,
   downloadDir,
 }: Props) {
-  const visibleTasks = tasks.filter((t) => t.status !== "cancelled");
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const confirmTimer = useRef<number | null>(null);
+
+  const clearConfirm = () => {
+    if (confirmTimer.current) window.clearTimeout(confirmTimer.current);
+    confirmTimer.current = null;
+    setConfirming(null);
+  };
+
+  useEffect(() => clearConfirm, []);
+
+  // A task that finished, failed or was cancelled leaves no running transfer.
+  const finished = (task: DownloadTask) =>
+    task.status === "completed" ||
+    task.status === "failed" ||
+    task.status === "cancelled";
+
+  const handleCancel = (id: string) => {
+    if (confirming !== id) {
+      clearConfirm();
+      setConfirming(id);
+      confirmTimer.current = window.setTimeout(() => setConfirming(null), CONFIRM_MS);
+      return;
+    }
+    clearConfirm();
+    onCancel(id);
+  };
+
   const visibleTorrents = torrents.filter((t) => t.status !== "cancelled");
-  const isEmpty = visibleTasks.length === 0 && visibleTorrents.length === 0;
+  const isEmpty = tasks.length === 0 && visibleTorrents.length === 0;
 
   return (
     <AnimatePresence>
@@ -120,7 +159,7 @@ export function DownloadDrawer({
                 </div>
               )}
 
-              {visibleTasks.map((task) => (
+              {tasks.map((task) => (
                 <motion.div
                   key={task.id}
                   layout
@@ -134,6 +173,8 @@ export function DownloadDrawer({
                         <CheckCircle2 className="h-5 w-5 text-green" />
                       ) : task.status === "failed" ? (
                         <AlertCircle className="h-5 w-5 text-red" />
+                      ) : task.status === "cancelled" ? (
+                        <X className="h-5 w-5 text-muted" />
                       ) : (
                         <Download className="h-5 w-5 text-purple" />
                       )}
@@ -177,6 +218,15 @@ export function DownloadDrawer({
                         <Play className="h-3.5 w-3.5" /> Resume
                       </button>
                     )}
+                    {task.status === "completed" && task.driver_hardware_id && (
+                      <button
+                        onClick={() => onInstall(task)}
+                        title="Install this driver package (asks for administrator rights)"
+                        className="flex items-center gap-1 rounded-lg bg-purple/15 px-2.5 py-1.5 text-[11px] font-medium text-purple transition-colors hover:bg-purple/25"
+                      >
+                        <Terminal className="h-3.5 w-3.5" /> Install
+                      </button>
+                    )}
                     {task.status === "completed" && (
                       <button
                         onClick={() => onReveal(task.path)}
@@ -189,10 +239,29 @@ export function DownloadDrawer({
                       task.status === "paused" ||
                       task.status === "failed") && (
                       <button
-                        onClick={() => onCancel(task.id)}
-                        className="flex items-center gap-1 rounded-lg bg-red/10 px-2.5 py-1.5 text-[11px] font-medium text-red transition-colors hover:bg-red/20"
+                        onClick={() => handleCancel(task.id)}
+                        title="Cancel and delete the partial file"
+                        className={`flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition-colors ${
+                          confirming === task.id
+                            ? "bg-red text-bg hover:opacity-90"
+                            : "bg-red/10 text-red hover:bg-red/20"
+                        }`}
                       >
-                        <Trash2 className="h-3.5 w-3.5" /> Cancel
+                        <Trash2 className="h-3.5 w-3.5" />
+                        {confirming === task.id ? "Confirm cancel" : "Cancel"}
+                      </button>
+                    )}
+                    {finished(task) && (
+                      <button
+                        onClick={() => onDelete(task.id)}
+                        title={
+                          task.status === "completed"
+                            ? "Remove this entry from the list. The downloaded file stays in your folder."
+                            : "Remove this entry from the list."
+                        }
+                        className="flex items-center gap-1 rounded-lg bg-white/5 px-2.5 py-1.5 text-[11px] font-medium text-muted transition-colors hover:bg-white/10 hover:text-text"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> Delete
                       </button>
                     )}
                   </div>

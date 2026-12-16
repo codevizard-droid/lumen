@@ -32,8 +32,9 @@ Lumen — швидкий кросплатформний настільний з�
 - **Ранжування за релевантністю** — нечітке зіставлення назви та покриття
   ключових слів без зовнішнього ШІ.
 - **Менеджер завантажень** — HTTP/HTTPS-завантаження з живим прогресом,
-  швидкістю, паузою, продовженням і скасуванням; черга з обмеженням
-  одночасних завантажень.
+  швидкістю, паузою, продовженням і скасуванням із підтвердженням; черга з
+  обмеженням одночасних завантажень; завершені записи можна видалити зі
+  списку.
 - **Відновлення завантажень** — перервані завантаження продовжуються з
   наявних даних (`.part`).
 - **Розумне визначення (resolving)** — результати GitHub перетворюються на
@@ -45,12 +46,16 @@ Lumen — швидкий кросплатформний настільний з�
 - **Пряме завантаження** — файли зберігаються до системної теки завантажень
   (`Downloads/Lumen` на Windows і Linux) без виходу із застосунку. Вбудований
   антивірусний сканер перевіряє завантажені файли.
-- **Локальна історія та налаштування** — SQLite зберігає історію пошуку,
-  завдання завантажень і налаштування; налаштування можна експортувати й
-  імпортувати як JSON.
-- **Центр драйверів** — пошук драйверів за ID обладнання (HWID) у Microsoft
-  Update Catalog, сканування пристроїв, перевірка оновлень драйверів для
-  кожного пристрою окремою кнопкою з показом поточної версії.
+- **Локальна історія та налаштування** — SQLite (SQLx-міграції) зберігає
+  історію пошуку, завдання завантажень і торентів, кеш антивірусної перевірки
+  та налаштування; активні завантаження відновлюються після перезапуску,
+  налаштування можна експортувати й імпортувати як JSON.
+- **Центр драйверів** — платформні джерела драйверів: на Windows пошук за
+  ID обладнання (HWID) у Microsoft Update Catalog, на Linux — пакети з
+  репозиторіїв дистрибутива (Arch, Debian/Ubuntu, Fedora). Сканування
+  пристроїв показує поточні версії й дає змогу перевірити оновлення для
+  кожного пристрою. На Linux пакет драйвера можна встановити прямо із
+  застосунку після явного підтвердження через pkexec або термінал.
 - **Виявлення оновлень програм** — вкладка «Оновлення» перевіряє доступні
   оновлення встановлених пакетів через системні менеджери (pacman /
   checkupdates і AUR, APT, DNF, Zypper, Flatpak, Snap на Linux; Winget на
@@ -76,12 +81,12 @@ Lumen — швидкий кросплатформний настільний з�
 | Бекенд | Rust, Tauri 2, Tokio, Reqwest |
 | Пошук | GitHub API, Archive.org API, Winget (маніфести `winget-pkgs`), Flathub API, PyPI, npm, crates.io, Snapcraft, Microsoft Store, SourceForge, FossHub, FileHippo, Softpedia, Scoop, Chocolatey, Torrent (librqbit), прямі файли з мережі |
 | Фронтенд | React 19, TypeScript, Tailwind CSS 4, Framer Motion, Lucide |
-| База даних | SQLite (історія пошуку, завдання завантажень, налаштування) |
+| База даних | SQLite + SQLx-міграції (історія пошуку, завдання завантажень і торентів, кеш антивірусу, налаштування) |
 | Антивірус | Вбудований сканер завантажених файлів (зокрема Windows Defender на Windows) |
 | Оновлення програм | Системні менеджери пакетів: pacman / checkupdates + AUR, APT, DNF, Zypper, Flatpak, Snap, Winget |
 | Інвентар програм | Пакети pacman/AUR, DPKG, RPM, Flatpak, Snap і Uninstall-реєстр Windows |
 | Оновлення Lumen | `tauri-plugin-updater` + Minisign + `latest.json` |
-| Пакування | Linux: автономний бінарний файл у `.tar.gz` + `install.sh`, окремо AppImage; Windows: NSIS/MSI через GitHub Actions |
+| Пакування | Linux: автономний бінарний файл у `.tar.gz` + `install.sh`, окремо AppImage; Windows: лише NSIS `.exe` через GitHub Actions |
 
 ## Розробка
 
@@ -137,10 +142,11 @@ npm run tauri build -- --bundles appimage --no-sign
 Генерація маніфесту оновлень для релізу: `python3 scripts/generate-latest-json.py`
 (її виконує release job після завантаження всіх артефактів).
 
-Інсталятори з'являються в `src-tauri/target/release/bundle/`. На Windows також
+Інсталятори з’являються в `src-tauri/target/release/bundle/`. На Windows також
 можна запустити `Installers/windows/build-windows.ps1`, який перевіряє
-інструментарій, запускає тести та збирає інсталятори NSIS + MSI. Якщо на
-системному диску не вистачає місця, задайте `CARGO_TARGET_DIR` на інший диск.
+інструментарій, запускає тести та збирає NSIS-інсталятор (`--bundles nsis`;
+MSI не збирається). Якщо на системному диску не вистачає місця, задайте
+`CARGO_TARGET_DIR` на інший диск.
 
 ## Структура проєкту
 
@@ -151,7 +157,8 @@ lumen/
 │   │                            # DownloadDrawer, SettingsDialog, UpdateDialog,
 │   │                            # DriverSearchPanel, SoftwareUpdatesPanel,
 │   │                            # SoftwareInventoryPanel, CategoryPills, FilterBar,
-│   │                            # RiskDialog, TorrentDetailsDialog
+│   │                            # RiskDialog, TorrentDetailsDialog,
+│   │                            # DriverInstallDialog
 │   ├── lib/                     # types, formatting helpers, trust/risk labels, i18n
 │   └── App.tsx                  # головний екран і стан
 ├── src-tauri/
@@ -160,7 +167,8 @@ lumen/
 │   │   ├── app_updater.rs       # перевірка/встановлення оновлень Lumen (Minisign)
 │   │   ├── db.rs                # SQLite: історія пошуку, завдання, налаштування
 │   │   ├── device.rs            # сканер пристроїв (PowerShell / lspci / lsusb)
-│   │   ├── downloader.rs        # двигун завантажень, черга та команди Tauri
+│   │   ├── downloader.rs        # двигун завантажень, черга, `.part`-продовження та команди Tauri
+│   │   ├── installer.rs         # підготовка й привілейоване встановлення драйверів (pkexec/термінал)
 │   │   ├── inventory.rs         # інвентар встановлених програм (пакети Linux, реєстр Windows)
 │   │   ├── lib.rs               # налаштування Tauri та реєстрація команд
 │   │   ├── models.rs            # SearchResult, FileGroup, TrustLevel, DownloadTask…
@@ -172,7 +180,7 @@ lumen/
 │   │   └── search/              # трейт SearchProvider + провайдери
 │   │       ├── archive.rs        # Archive.org
 │   │       ├── cratesio.rs       # crates.io
-│   │       ├── driver.rs         # драйвери (Microsoft Update Catalog)
+│   │       ├── driver.rs         # драйвери (Microsoft Update Catalog; Linux-пакети дистрибутивів)
 │   │       ├── filehippo.rs      # FileHippo
 │   │       ├── flathub.rs        # Flathub (API v2, .flatpakref)
 │   │       ├── fosshub.rs        # FossHub
@@ -190,6 +198,7 @@ lumen/
 │   │       ├── torrent.rs        # торент-індекс
 │   │       ├── web.rs            # веб-пошук лише прямих файлів
 │   │       └── winget.rs         # Winget (маніфести microsoft/winget-pkgs)
+│   ├── migrations/              # SQLx-міграції SQLite (download_tasks, torrent_tasks, …)
 │   └── Cargo.toml
 ├── docs/                        # візія, дорожня карта, ADR
 │   ├── ROADMAP.md
@@ -197,7 +206,7 @@ lumen/
 │   └── adr/                     # архітектурні рішення
 ├── Installers/
 │   ├── linux/                   # інструкції, install.sh, uninstall.sh, іконка
-│   └── windows/                 # скрипти збірки NSIS/MSI і підписування
+│   └── windows/                 # скрипти збірки NSIS і підписування
 ├── scripts/
 │   └── generate-latest-json.py  # генерація latest.json з .sig для релізу
 ├── .github/workflows/           # кросплатформна збірка та реліз
@@ -223,8 +232,9 @@ lumen/
 
 ### Windows
 
-Інсталятори NSIS (`.exe`) і MSI збираються CI на `windows-latest` і
-додаються до GitHub Releases. Для локальної збірки див.
+Інсталятор NSIS (`.exe`) збирається CI на `windows-latest` і додається до
+GitHub Releases. MSI більше не збирається й не публікується; єдиний
+Windows-формат — `Lumen_<версія>_x64-setup.exe`. Для локальної збірки див.
 [`Installers/windows/README.md`](Installers/windows/README.md).
 
 ## Автооновлення Lumen
@@ -237,8 +247,7 @@ Lumen перевіряє наявність нової версії під ча�
 
 - Linux standalone (`tar.gz`, `~/.local/bin/lumen`) → `lumen-linux-x86_64`;
 - Linux AppImage → `Lumen_<версія>_amd64.AppImage`;
-- Windows NSIS → `Lumen_<версія>_x64-setup.exe`;
-- Windows MSI → `Lumen_<версія>_x64_en-US.msi`.
+- Windows NSIS → `Lumen_<версія>_x64-setup.exe`.
 
 Маніфест:
 `https://github.com/codevizard-droid/lumen/releases/latest/download/latest.json`.
@@ -253,7 +262,10 @@ Lumen перевіряє наявність нової версії під ча�
 > GitHub Releases download URL не приймає авторизацію, тому для роботи
 > автооновлення релізи мають бути публічно доступними: публічний репозиторій
 > або публічне дзеркало `latest.json` та активів. Для приватного репозиторію
-> GitHub повертає 404 на запит плагіна.
+> GitHub повертає 404 на запит плагіна: перевірка під час запуску тихо його
+> ігнорує, а ручна перевірка в Налаштуваннях повідомляє про помилку. Жодних
+> токенів у застосунку немає — після відкриття репозиторію автооновлення
+> запрацює без змін у коді.
 
 ## Дорожня карта
 
@@ -283,6 +295,13 @@ Lumen перевіряє наявність нової версії під ча�
 - [x] Автооновлення Lumen — реалізовано через Minisign + `tauri-plugin-updater`:
       перевірка під час запуску та в Налаштуваннях, прогрес, перезапуск,
       `latest.json` і `.sig` у релізі
+- [x] Платформний центр драйверів — Microsoft Update Catalog на Windows,
+      пакети дистрибутивів (Arch, Debian/Ubuntu, Fedora) на Linux; встановлення
+      драйвера на Linux із підтвердженням через pkexec або термінал
+      (`search/driver.rs`, `installer.rs`, `DriverInstallDialog.tsx`)
+- [x] Збереження черги завантажень і торентів у SQLite, відновлення активних
+      завантажень після перезапуску, підтвердження скасування та видалення
+      завершених записів (`db.rs`, `migrations/`, `downloader.rs`, `DownloadDrawer.tsx`)
 
 ## Примітки
 

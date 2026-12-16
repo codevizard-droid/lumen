@@ -3,6 +3,7 @@ mod app_updater;
 mod db;
 mod device;
 mod downloader;
+mod installer;
 mod inventory;
 mod models;
 mod ranking;
@@ -14,10 +15,10 @@ mod updates;
 
 use antivirus::{av_scan_file, av_get_cache_stats, av_clear_cache};
 use db::Database;
-use device::DeviceScanner;
 use downloader::DownloadManager;
 use models::{FileGroup, ProviderStatus, ResolvedArtifact};
-use search::driver::{DeviceItem, DriverDetail, DriverEngine};
+use device::{DeviceItem, PlatformInfo};
+use search::driver::{self, DriverDetail};
 use search::SearchEngine;
 use tauri::Manager;
 use torrent::{TorrentManager, torrent_start, torrent_pause, torrent_resume, torrent_cancel, torrent_set_priority, torrent_details, get_torrents};
@@ -25,16 +26,9 @@ use torrent::{TorrentManager, torrent_start, torrent_pause, torrent_resume, torr
 #[tauri::command]
 async fn search(query: String, category: Option<String>) -> Result<Vec<FileGroup>, String> {
     if category.as_deref() == Some("driver") {
-        let client = reqwest::Client::builder()
-            .user_agent(
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
-            )
-            .timeout(std::time::Duration::from_secs(25))
-            .build()
-            .unwrap_or_else(|_| reqwest::Client::new());
-
-        let details = DriverEngine::search_catalog(&client, &query).await?;
-        return Ok(DriverEngine::to_file_groups(details));
+        let client = driver::client();
+        let details = driver::search(&client, &query).await?;
+        return Ok(driver::to_file_groups(details));
     }
 
     let engine = SearchEngine::new();
@@ -49,33 +43,42 @@ async fn search_with_status(query: String, category: Option<String>) -> Result<(
 
 #[tauri::command]
 async fn search_drivers(hardware_id: String) -> Result<Vec<DriverDetail>, String> {
-    let client = reqwest::Client::builder()
-        .user_agent(
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
-        )
-        .timeout(std::time::Duration::from_secs(25))
-        .build()
-        .unwrap_or_else(|_| reqwest::Client::new());
+    let client = driver::client();
+    driver::search(&client, &hardware_id).await
+}
 
-    DriverEngine::search_catalog(&client, &hardware_id).await
+#[tauri::command]
+async fn prepare_driver_install(
+    manager: tauri::State<'_, DownloadManager>,
+    hardware_id: String,
+) -> Result<installer::InstallPlan, String> {
+    installer::prepare(manager.inner(), &hardware_id).await
+}
+
+#[tauri::command]
+async fn install_driver(
+    app: tauri::AppHandle,
+    manager: tauri::State<'_, DownloadManager>,
+    hardware_id: String,
+    expected_url: String,
+) -> Result<installer::InstallOutcome, String> {
+    installer::install(app, manager.inner(), &hardware_id, &expected_url).await
 }
 
 #[tauri::command]
 fn get_system_devices() -> Result<Vec<DeviceItem>, String> {
-    DeviceScanner::get_system_devices()
+    Ok(device::enumerate())
+}
+
+#[tauri::command]
+fn get_platform_info() -> PlatformInfo {
+    device::platform_info()
 }
 
 #[tauri::command]
 async fn check_driver_updates(hardware_id: String) -> Result<Vec<DriverDetail>, String> {
-    let client = reqwest::Client::builder()
-        .user_agent(
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
-        )
-        .timeout(std::time::Duration::from_secs(30))
-        .build()
-        .unwrap_or_else(|_| reqwest::Client::new());
-
-    DriverEngine::search_catalog(&client, &hardware_id).await
+    let client = driver::client();
+    driver::search(&client, &hardware_id).await
 }
 
 #[tauri::command]
@@ -118,18 +121,9 @@ pub fn run() {
                     }
                     
                     // Restore active HTTP downloads on startup
-                    let manager = app_handle.state::<DownloadManager>();
+                    let manager = app_handle.state::<DownloadManager>().inner().clone();
                     for task in active_tasks {
-                        if let Some(artifact) = task.artifact.clone() {
-                            let _ = downloader::start_download(
-                                app_handle.clone(),
-                                manager.clone(),
-                                task.url,
-                                task.title,
-                                Some(std::path::PathBuf::from(&task.path).parent().unwrap().to_string_lossy().to_string()),
-                                artifact,
-                            ).await;
-                        }
+                        downloader::restore_task(&app_handle, &manager, task).await;
                     }
                     
                     // Restore active torrent tasks on startup
@@ -149,7 +143,10 @@ pub fn run() {
             search,
             search_with_status,
             search_drivers,
+            prepare_driver_install,
+            install_driver,
             get_system_devices,
+            get_platform_info,
             check_driver_updates,
             check_software_updates,
             get_software_inventory,
@@ -161,6 +158,7 @@ pub fn run() {
             downloader::pause_download,
             downloader::resume_download,
             downloader::cancel_download,
+            downloader::delete_download,
             downloader::retry_download,
             downloader::get_downloads,
             downloader::default_download_dir,

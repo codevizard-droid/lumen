@@ -14,9 +14,10 @@
          their release names, deleting artifacts of any other version there;
       4. writes SHA256SUMS.txt from the copies.
 
-    On Windows both .exe (NSIS) and .msi are produced. On Linux only the
-    AppImage (and its .sig) is produced; the `.tar.gz` with the standalone
-    binary is assembled separately (see Installers/windows/README.md).
+    On Windows the NSIS `.exe` (and its `.sig`) is produced; MSI is no longer
+    built. On Linux only the AppImage (and its `.sig`) is produced; the
+    `.tar.gz` with the standalone binary is assembled separately (see
+    Installers/windows/README.md).
 
     Set $env:TAURI_SIGNING_PRIVATE_KEY and
     $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD to sign updater artifacts. Without
@@ -24,7 +25,7 @@
     missing.
 
 .PARAMETER Bundle
-    Which bundles to build: nsis, msi, appimage, or all (default).
+    Which bundles to build: nsis, appimage, or all (default).
 
 .PARAMETER SkipInstall
     Skip `npm ci`.
@@ -61,7 +62,7 @@ function Assert-Command([string]$Name, [string]$Hint) {
 $isWindowsHost = $PSVersionTable.PSVersion.Major -lt 6 -or $IsWindows
 
 if ($Bundle -eq 'all') {
-    $Bundle = if ($isWindowsHost) { 'nsis,msi' } else { 'appimage' }
+    $Bundle = if ($isWindowsHost) { 'nsis' } else { 'appimage' }
 }
 
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot '..\..')
@@ -122,10 +123,9 @@ $outDir = if ($isWindowsHost) { Join-Path $repoRoot 'Installers\windows' } else 
 
 $patterns = @{
     nsis     = @('*.exe', '*.exe.sig')
-    msi      = @('*.msi', '*.msi.sig')
     appimage = @('*.AppImage', '*.AppImage.sig')
 }
-$allPatterns = @('*.exe', '*.exe.sig', '*.msi', '*.msi.sig', '*.AppImage', '*.AppImage.sig')
+$allPatterns = @('*.exe', '*.exe.sig', '*.AppImage', '*.AppImage.sig')
 $built = @()
 foreach ($kind in ($Bundle -split ',')) {
     $kind = $kind.Trim()
