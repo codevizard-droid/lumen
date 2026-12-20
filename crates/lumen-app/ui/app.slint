@@ -8,6 +8,42 @@
 import "../fonts/NotoSans-Regular.ttf";
 import "../fonts/NotoSans-Bold.ttf";
 
+// Data pushed from `lumen-core` (Stage 3). Labels are already localized by the
+// Rust host so the UI layer stays declarative and fast.
+export struct TileData {
+    index: int,
+    title: string,
+    icon-kind: int,
+    trust-level: int,
+    trust-label: string,
+    rating: string,
+    sources-label: string,
+    size-label: string,
+    kind-label: string,
+    warning-label: string,
+    warning-color: color,
+}
+
+export struct TileRow {
+    left: TileData,
+    right: TileData,
+    has-right: bool,
+}
+
+export struct SourceData {
+    source-label: string,
+    detail: string,
+    trust-level: int,
+    trust-label: string,
+    rating: string,
+    risk-label: string,
+    risk-level: int,
+    show-risk: bool,
+    size-label: string,
+    seeders-label: string,
+    action-label: string,
+}
+
 // ── Brand mark ────────────────────────────────────────────────────────────
 // The same four-point star as `Installers/linux/lumen.svg` (and the app menu
 // icon), drawn from the SVG path so it stays crisp at any size.
@@ -42,7 +78,17 @@ component Icon inherits Path {
                         ? "M 4 8 L 12 4 L 20 8 L 20 17 L 12 21 L 4 17 Z M 4 8 L 12 12 L 20 8 M 12 12 L 12 21"
                         : root.kind == 5
                             ? "M 12 3 A 9 9 0 1 0 12 21 A 9 9 0 1 0 12 3 Z M 12 7 L 12 12 L 16 14"
-                            : "M 4 7 L 20 7 M 4 12 L 20 12 M 4 17 L 20 17 M 9 4 L 9 10 M 15 9 L 15 15 M 9 14 L 9 20";
+                            : root.kind == 6
+                                ? "M 4 7 L 20 7 M 4 12 L 20 12 M 4 17 L 20 17 M 9 4 L 9 10 M 15 9 L 15 15 M 9 14 L 9 20"
+                                : root.kind == 7
+                                    ? "M 4 5 L 20 5 L 20 19 L 4 19 Z M 4 9 L 20 9"
+                                    : root.kind == 8
+                                        ? "M 6 3 L 14 3 L 18 7 L 18 21 L 6 21 Z M 14 3 L 14 7 L 18 7 M 9 12 L 15 12 M 9 16 L 15 16"
+                                        : root.kind == 9
+                                            ? "M 6 4 L 6 20 L 20 12 Z"
+                                            : root.kind == 11
+                                                ? "M 12 3 L 19 6 L 19 11 C 19 16 16 19.5 12 21 C 8 19.5 5 16 5 11 L 5 6 Z M 9 12 L 11 14 L 15 10"
+                                                : "M 4 8 L 12 4 L 20 8 L 20 17 L 12 21 L 4 17 Z M 4 8 L 12 12 L 20 8 M 12 12 L 12 21";
 }
 
 // ── Reusable controls ─────────────────────────────────────────────────────
@@ -256,21 +302,187 @@ component FeatureChip inherits Rectangle {
     }
 }
 
+// ── Search result tile ────────────────────────────────────────────────────
+component TrustBadge inherits Rectangle {
+    in-out property <int> level: 0;
+    in-out property <string> text;
+
+    height: 20px;
+    border-radius: 6px;
+    background: root.level == 0 ? #a8d8a01f : root.level == 1 ? #8fb8f61f : #e8c07d1c;
+    border-width: 1px;
+    border-color: root.level == 0 ? #a8d8a04a : root.level == 1 ? #8fb8f64a : #e8c07d4a;
+
+    HorizontalLayout {
+        padding-left: 7px;
+        padding-right: 7px;
+        alignment: center;
+        cross-axis-alignment: center;
+        Text {
+            text: root.text;
+            color: root.level == 0 ? #b9e5b2 : root.level == 1 ? #b9d6fb : #f0d49a;
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.4px;
+        }
+    }
+}
+
+component TileCard inherits Rectangle {
+    in-out property <TileData> data;
+    callback picked();
+
+    height: 86px;
+    border-radius: 16px;
+    background: ta.pressed ? #ffffff10 : ta.has-hover ? #ffffff0b : #ffffff07;
+    border-width: 1px;
+    border-color: ta.has-hover ? #c4a7e74a : #ffffff10;
+    drop-shadow-blur: ta.has-hover ? 22px : 0px;
+    drop-shadow-color: #c4a7e71c;
+    animate background { duration: 160ms; easing: ease-out; }
+    animate border-color { duration: 160ms; easing: ease-out; }
+    animate drop-shadow-blur { duration: 180ms; easing: ease-out; }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 12px;
+        spacing: 12px;
+        cross-axis-alignment: center;
+
+        Rectangle {
+            width: 48px;
+            height: 48px;
+            border-radius: 14px;
+            background: @linear-gradient(135deg, #c4a7e71f 0%, #8fb8f615 55%, #a8d8a012 100%);
+            border-width: 1px;
+            border-color: #ffffff14;
+
+            Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 22px;
+                height: 22px;
+                kind: root.data.icon-kind;
+                color: #d5c8ee;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 5px;
+
+            Text {
+                text: root.data.title;
+                color: #f2ecfb;
+                font-size: 14px;
+                font-weight: 700;
+                overflow: elide;
+            }
+
+            HorizontalLayout {
+                spacing: 6px;
+                cross-axis-alignment: center;
+
+                TrustBadge {
+                    level: root.data.trust-level;
+                    text: root.data.trust-label;
+                }
+
+                Text {
+                    text: root.data.rating;
+                    color: #e8c07dcc;
+                    font-size: 10px;
+                    letter-spacing: 0.5px;
+                }
+
+                Text {
+                    text: root.data.sources-label;
+                    color: #9c92b4;
+                    font-size: 11px;
+                }
+
+                Text {
+                    visible: root.data.size-label != "";
+                    text: root.data.size-label;
+                    color: #9c92b4;
+                    font-size: 11px;
+                }
+
+                Rectangle {
+                    visible: root.data.kind-label != "";
+                    height: 18px;
+                    border-radius: 6px;
+                    background: #c4a7e714;
+                    HorizontalLayout {
+                        padding-left: 6px;
+                        padding-right: 6px;
+                        alignment: center;
+                        cross-axis-alignment: center;
+                        Text {
+                            text: root.data.kind-label;
+                            color: #d9c9f2;
+                            font-size: 9px;
+                            font-weight: 700;
+                            letter-spacing: 0.4px;
+                        }
+                    }
+                }
+
+                Rectangle { horizontal-stretch: 1; }
+
+                Text {
+                    visible: root.data.warning-label != "";
+                    text: root.data.warning-label;
+                    color: root.data.warning-color;
+                    font-size: 10px;
+                    font-weight: 600;
+                }
+            }
+        }
+
+        Text {
+            text: "›";
+            color: ta.has-hover ? #e7dff5 : #6f6685;
+            font-size: 20px;
+        }
+    }
+
+    ta := TouchArea {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        mouse-cursor: pointer;
+        clicked => { root.picked(); }
+    }
+}
+
 // ── Search view ───────────────────────────────────────────────────────────
 component SearchView inherits Rectangle {
     in-out property <int> lang: 0;
     in-out property <string> query;
     in-out property <int> category: 0;
+    in-out property <int> results-state: 0; // 0 idle · 1 loading · 2 results · 3 empty · 4 error
+    in-out property <string> error-message;
+    in-out property <string> result-count-label;
+    in-out property <[TileRow]> tile-rows;
     property <bool> glow: false;
+    property <bool> pulse: false;
     callback search-requested(string, int);
+    callback query-changed(string);
+    callback category-picked(int);
+    callback open-group(int);
 
     init => { input.focus(); }
 
-    // Gentle breathing glow behind the hero mark.
+    // Gentle breathing glow behind the hero mark and skeleton pulsing.
     Timer {
-        interval: 1700ms;
+        interval: 700ms;
         running: true;
-        triggered => { root.glow = !root.glow; }
+        triggered => {
+            root.glow = !root.glow;
+            root.pulse = !root.pulse;
+        }
     }
 
     VerticalLayout {
@@ -296,15 +508,15 @@ component SearchView inherits Rectangle {
             }
         }
 
-        Rectangle { height: 18px; }
+        Rectangle { height: 16px; }
 
         // Search bar
         Rectangle {
-            height: 58px;
+            height: 56px;
             border-radius: 18px;
             background: #ffffff0a;
             border-width: 1px;
-            border-color: input.has-focus ? #c4a7e7aa : #c4a7e74d;
+            border-color: input.has-focus ? #c4a7e7aa : #ffffff1f;
             drop-shadow-blur: input.has-focus ? 26px : 0px;
             drop-shadow-color: #c4a7e733;
             animate border-color { duration: 160ms; easing: ease-out; }
@@ -312,7 +524,7 @@ component SearchView inherits Rectangle {
 
             HorizontalLayout {
                 padding-left: 18px;
-                padding-right: 10px;
+                padding-right: 9px;
                 spacing: 12px;
                 cross-axis-alignment: center;
 
@@ -346,27 +558,10 @@ component SearchView inherits Rectangle {
                         font-size: 16px;
                         single-line: true;
                         text <=> root.query;
+                        edited => { root.query-changed(input.text); }
                         accepted => {
                             root.search-requested(root.query, root.category);
                         }
-                    }
-                }
-
-                Rectangle {
-                    width: 44px;
-                    height: 28px;
-                    border-radius: 9px;
-                    background: #ffffff0d;
-                    border-width: 1px;
-                    border-color: #ffffff14;
-
-                    Text {
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        text: "⌘K";
-                        color: #8f84a8;
-                        font-size: 11px;
-                        font-weight: 600;
                     }
                 }
 
@@ -379,132 +574,346 @@ component SearchView inherits Rectangle {
             }
         }
 
-        Rectangle { height: 14px; }
+        Rectangle { height: 12px; }
 
-        // Category pills
+        // Category pills (client-side filtering of the current result set)
         HorizontalLayout {
-            height: 36px;
+            height: 34px;
             spacing: 8px;
 
             Pill {
                 text: root.lang == 0 ? "All" : root.lang == 1 ? "Усе" : "Всё";
                 active: root.category == 0;
-                picked => { root.category = 0; }
+                picked => { root.category-picked(0); }
             }
             Pill {
                 text: root.lang == 0 ? "Apps" : root.lang == 1 ? "Програми" : "Программы";
                 active: root.category == 1;
-                picked => { root.category = 1; }
+                picked => { root.category-picked(1); }
             }
             Pill {
                 text: root.lang == 0 ? "Documents" : root.lang == 1 ? "Документи" : "Документы";
                 active: root.category == 2;
-                picked => { root.category = 2; }
+                picked => { root.category-picked(2); }
             }
             Pill {
                 text: root.lang == 0 ? "Media" : root.lang == 1 ? "Медіа" : "Медиа";
                 active: root.category == 3;
-                picked => { root.category = 3; }
+                picked => { root.category-picked(3); }
             }
             Pill {
                 text: root.lang == 0 ? "Archives" : root.lang == 1 ? "Архіви" : "Архивы";
                 active: root.category == 4;
-                picked => { root.category = 4; }
-            }
-            Pill {
-                text: root.lang == 0 ? "Drivers" : root.lang == 1 ? "Драйвери" : "Драйверы";
-                active: root.category == 5;
-                picked => { root.category = 5; }
-            }
-            Pill {
-                text: root.lang == 0 ? "Updates" : root.lang == 1 ? "Оновлення" : "Обновления";
-                active: root.category == 6;
-                picked => { root.category = 6; }
+                picked => { root.category-picked(4); }
             }
             Rectangle { horizontal-stretch: 1; }
         }
 
-        Rectangle { height: 22px; }
+        Rectangle { height: 16px; }
 
-        // Empty-state hero
+        // Content area
         Rectangle {
             vertical-stretch: 1;
-            border-radius: 22px;
-            background: @linear-gradient(160deg, #1b1430d9 0%, #12101dcc 55%, #10141fd9 100%);
-            border-width: 1px;
-            border-color: #ffffff0f;
             clip: true;
 
-            VerticalLayout {
-                alignment: center;
-                cross-axis-alignment: center;
-                padding: 28px;
-                spacing: 14px;
+            // ── Idle hero ───────────────────────────────────────────────
+            if root.results-state == 0 : Rectangle {
+                x: 0;
+                y: 0;
+                width: 100%;
+                height: 100%;
+                border-radius: 22px;
+                background: @linear-gradient(160deg, #1b1430d9 0%, #12101dcc 55%, #10141fd9 100%);
+                border-width: 1px;
+                border-color: #ffffff0f;
+                clip: true;
 
-                Rectangle {
-                    width: 88px;
-                    height: 88px;
-                    border-radius: 26px;
-                    background: @linear-gradient(135deg, #c4a7e733 0%, #8fb8f626 55%, #a8d8a01f 100%);
-                    border-width: 1px;
-                    border-color: #ffffff1f;
-                    drop-shadow-blur: root.glow ? 46px : 24px;
-                    drop-shadow-color: root.glow ? #c4a7e788 : #c4a7e744;
-                    animate drop-shadow-blur { duration: 1600ms; easing: ease-in-out; }
-                    animate drop-shadow-color { duration: 1600ms; easing: ease-in-out; }
-
-                    StarMark {
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        width: 46px;
-                        height: 46px;
-                    }
-                }
-
-                Text {
-                    horizontal-alignment: center;
-                    text: root.lang == 0
-                        ? "Find a file, not a website"
-                        : root.lang == 1
-                            ? "Знайдіть файл, а не сайт"
-                            : "Найдите файл, а не сайт";
-                    color: #f2ecfb;
-                    font-size: 26px;
-                    font-weight: 700;
-                }
-
-                Text {
-                    horizontal-alignment: center;
-                    wrap: word-wrap;
-                    width: parent.width > 640px ? 580px : parent.width - 40px;
-                    text: root.lang == 0
-                        ? "Search for an app, document or media file. Lumen finds the best sources and downloads the file directly into the app."
-                        : root.lang == 1
-                            ? "Шукайте програму, документ або медіафайл. Lumen знаходить найкращі джерела й завантажує файл прямо в застосунок."
-                            : "Ищите программу, документ или медиафайл. Lumen находит лучшие источники и загружает файл прямо в приложение.";
-                    color: #9c92b4;
-                    font-size: 14px;
-                }
-
-                Rectangle { height: 2px; }
-
-                HorizontalLayout {
-                    spacing: 10px;
+                VerticalLayout {
                     alignment: center;
                     cross-axis-alignment: center;
+                    padding: 24px;
+                    spacing: 13px;
 
-                    FeatureChip {
-                        text: root.lang == 0 ? "No browser" : root.lang == 1 ? "Без браузера" : "Без браузера";
+                    Rectangle {
+                        width: 86px;
+                        height: 86px;
+                        border-radius: 26px;
+                        background: @linear-gradient(135deg, #c4a7e733 0%, #8fb8f626 55%, #a8d8a01f 100%);
+                        border-width: 1px;
+                        border-color: #ffffff1f;
+                        drop-shadow-blur: root.glow ? 46px : 24px;
+                        drop-shadow-color: root.glow ? #c4a7e788 : #c4a7e744;
+                        animate drop-shadow-blur { duration: 650ms; easing: ease-in-out; }
+                        animate drop-shadow-color { duration: 650ms; easing: ease-in-out; }
+
+                        StarMark {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            width: 44px;
+                            height: 44px;
+                        }
                     }
-                    FeatureChip {
-                        text: root.lang == 0 ? "Native Rust" : root.lang == 1 ? "Нативний Rust" : "Нативный Rust";
-                    }
-                    FeatureChip {
+
+                    Text {
+                        horizontal-alignment: center;
                         text: root.lang == 0
-                            ? "Direct downloads"
+                            ? "Find a file, not a website"
                             : root.lang == 1
-                                ? "Прямі завантаження"
-                                : "Прямые загрузки";
+                                ? "Знайдіть файл, а не сайт"
+                                : "Найдите файл, а не сайт";
+                        color: #f2ecfb;
+                        font-size: 26px;
+                        font-weight: 700;
+                    }
+
+                    Text {
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                        width: parent.width > 640px ? 580px : parent.width - 40px;
+                        text: root.lang == 0
+                            ? "Start typing — results appear as you go. Lumen finds the best sources and downloads the file directly into the app."
+                            : root.lang == 1
+                                ? "Почніть вводити — результати з'являться одразу. Lumen знаходить найкращі джерела й завантажує файл прямо в застосунок."
+                                : "Начните вводить — результаты появляются сразу. Lumen находит лучшие источники и загружает файл прямо в приложение.";
+                        color: #9c92b4;
+                        font-size: 13px;
+                    }
+
+                    Rectangle { height: 2px; }
+
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: center;
+                        cross-axis-alignment: center;
+
+                        FeatureChip {
+                            text: root.lang == 0 ? "No browser" : root.lang == 1 ? "Без браузера" : "Без браузера";
+                        }
+                        FeatureChip {
+                            text: root.lang == 0 ? "Native Rust" : root.lang == 1 ? "Нативний Rust" : "Нативный Rust";
+                        }
+                        FeatureChip {
+                            text: root.lang == 0
+                                ? "Direct downloads"
+                                : root.lang == 1
+                                    ? "Прямі завантаження"
+                                    : "Прямые загрузки";
+                        }
+                    }
+                }
+            }
+
+            // ── Loading skeleton ────────────────────────────────────────
+            if root.results-state == 1 : VerticalLayout {
+                x: 0;
+                y: 0;
+                width: 100%;
+                height: 100%;
+                spacing: 10px;
+                opacity: root.pulse ? 0.55 : 0.95;
+                animate opacity { duration: 650ms; easing: ease-in-out; }
+
+                for i in 5 : Rectangle {
+                    height: 86px;
+                    border-radius: 16px;
+                    background: #ffffff06;
+                    border-width: 1px;
+                    border-color: #ffffff0d;
+
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        spacing: 12px;
+                        cross-axis-alignment: center;
+
+                        Rectangle {
+                            width: 48px;
+                            height: 48px;
+                            border-radius: 14px;
+                            background: #ffffff0a;
+                        }
+                        VerticalLayout {
+                            spacing: 8px;
+                            alignment: center;
+                            Rectangle {
+                                width: 45%;
+                                height: 12px;
+                                border-radius: 6px;
+                                background: #ffffff0d;
+                            }
+                            Rectangle {
+                                width: 65%;
+                                height: 9px;
+                                border-radius: 5px;
+                                background: #ffffff08;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── Results ─────────────────────────────────────────────────
+            if root.results-state == 2 : VerticalLayout {
+                x: 0;
+                y: 0;
+                width: 100%;
+                height: 100%;
+                spacing: 8px;
+
+                HorizontalLayout {
+                    height: 22px;
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+
+                    Text {
+                        text: root.lang == 0 ? "RESULTS" : root.lang == 1 ? "РЕЗУЛЬТАТИ" : "РЕЗУЛЬТАТЫ";
+                        color: #b7accb;
+                        font-size: 10px;
+                        font-weight: 700;
+                        letter-spacing: 2px;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Text {
+                        text: root.result-count-label;
+                        color: #8f84a8;
+                        font-size: 11px;
+                    }
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+                    clip: true;
+
+                    flick := Flickable {
+                        x: 0;
+                        y: 0;
+                        width: parent.width;
+                        height: parent.height;
+
+                        VerticalLayout {
+                            width: flick.width;
+                            spacing: 10px;
+
+                            for row in root.tile-rows : HorizontalLayout {
+                                height: 86px;
+                                spacing: 10px;
+
+                                TileCard {
+                                    data: row.left;
+                                    horizontal-stretch: 1;
+                                    picked => { root.open-group(row.left.index); }
+                                }
+                                TileCard {
+                                    visible: row.has-right;
+                                    data: row.right;
+                                    horizontal-stretch: 1;
+                                    picked => { root.open-group(row.right.index); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── No results ──────────────────────────────────────────────
+            if root.results-state == 3 : Rectangle {
+                x: 0;
+                y: 0;
+                width: 100%;
+                height: 100%;
+                border-radius: 22px;
+                background: #ffffff05;
+                border-width: 1px;
+                border-color: #ffffff0d;
+
+                VerticalLayout {
+                    alignment: center;
+                    cross-axis-alignment: center;
+                    padding: 28px;
+                    spacing: 12px;
+
+                    Rectangle {
+                        width: 74px;
+                        height: 74px;
+                        border-radius: 22px;
+                        background: #ffffff08;
+                        border-width: 1px;
+                        border-color: #ffffff12;
+
+                        Icon {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            width: 32px;
+                            height: 32px;
+                            kind: 0;
+                            color: #9c92b4;
+                        }
+                    }
+
+                    Text {
+                        horizontal-alignment: center;
+                        text: root.lang == 0
+                            ? "No files found"
+                            : root.lang == 1
+                                ? "Файлів не знайдено"
+                                : "Файлы не найдены";
+                        color: #f2ecfb;
+                        font-size: 21px;
+                        font-weight: 700;
+                    }
+
+                    Text {
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                        width: parent.width > 560px ? 480px : parent.width - 40px;
+                        text: root.lang == 0
+                            ? "Try a different file name, or switch to the All category."
+                            : root.lang == 1
+                                ? "Спробуйте іншу назву файлу або перемкніться на категорію «Усе»."
+                                : "Попробуйте другое имя файла или переключитесь на категорию «Всё».";
+                        color: #9c92b4;
+                        font-size: 13px;
+                    }
+                }
+            }
+
+            // ── Search error ────────────────────────────────────────────
+            if root.results-state == 4 : Rectangle {
+                x: 0;
+                y: 0;
+                width: 100%;
+                height: 100%;
+                border-radius: 22px;
+                background: #e06c7510;
+                border-width: 1px;
+                border-color: #e06c7540;
+
+                VerticalLayout {
+                    alignment: center;
+                    cross-axis-alignment: center;
+                    padding: 28px;
+                    spacing: 10px;
+
+                    Icon { kind: 11; color: #ee8f96; width: 34px; height: 34px; }
+
+                    Text {
+                        horizontal-alignment: center;
+                        text: root.lang == 0
+                            ? "Search failed"
+                            : root.lang == 1
+                                ? "Пошук не вдався"
+                                : "Поиск не удался";
+                        color: #f4b9be;
+                        font-size: 20px;
+                        font-weight: 700;
+                    }
+
+                    Text {
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                        width: parent.width > 620px ? 540px : parent.width - 40px;
+                        text: root.error-message;
+                        color: #d99aa0;
+                        font-size: 12px;
                     }
                 }
             }
@@ -1030,6 +1439,442 @@ component AboutDialog inherits Rectangle {
     }
 }
 
+// ── Source row inside the source dialog ───────────────────────────────────
+component SourceRow inherits Rectangle {
+    in-out property <SourceData> data;
+    in-out property <bool> busy: false;
+    callback picked();
+
+    height: 66px;
+    border-radius: 14px;
+    background: #ffffff07;
+    border-width: 1px;
+    border-color: row-ta.has-hover ? #ffffff24 : #ffffff10;
+    animate background { duration: 150ms; easing: ease-out; }
+    animate border-color { duration: 150ms; easing: ease-out; }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 11px;
+        cross-axis-alignment: center;
+
+        Rectangle {
+            width: 36px;
+            height: 36px;
+            border-radius: 11px;
+            background: root.data.trust-level == 0 ? #a8d8a016 : root.data.trust-level == 1 ? #8fb8f616 : #e8c07d14;
+            border-width: 1px;
+            border-color: root.data.trust-level == 0 ? #a8d8a040 : root.data.trust-level == 1 ? #8fb8f640 : #e8c07d3d;
+
+            Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 18px;
+                height: 18px;
+                kind: 11;
+                color: root.data.trust-level == 0 ? #a8d8a0 : root.data.trust-level == 1 ? #8fb8f6 : #e8c07d;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 4px;
+
+            HorizontalLayout {
+                spacing: 6px;
+                cross-axis-alignment: center;
+
+                Text {
+                    text: root.data.source-label;
+                    color: #f2ecfb;
+                    font-size: 13px;
+                    font-weight: 700;
+                    overflow: elide;
+                }
+
+                TrustBadge {
+                    level: root.data.trust-level;
+                    text: root.data.trust-label;
+                }
+
+                Text {
+                    visible: root.data.rating != "";
+                    text: root.data.rating;
+                    color: #e8c07dcc;
+                    font-size: 10px;
+                    letter-spacing: 0.4px;
+                }
+
+                Rectangle {
+                    visible: root.data.show-risk;
+                    height: 18px;
+                    border-radius: 6px;
+                    background: root.data.risk-level == 2 ? #e06c7522 : #e8c07d1c;
+                    border-width: 1px;
+                    border-color: root.data.risk-level == 2 ? #e06c7555 : #e8c07d4d;
+                    HorizontalLayout {
+                        padding-left: 6px;
+                        padding-right: 6px;
+                        alignment: center;
+                        cross-axis-alignment: center;
+                        Text {
+                            text: root.data.risk-label;
+                            color: root.data.risk-level == 2 ? #f4b9be : #f0d49a;
+                            font-size: 9px;
+                            font-weight: 700;
+                            letter-spacing: 0.3px;
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                cross-axis-alignment: center;
+
+                Text {
+                    visible: root.data.detail != "";
+                    text: root.data.detail;
+                    color: #9c92b4;
+                    font-size: 11px;
+                    overflow: elide;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Text {
+                    visible: root.data.size-label != "";
+                    text: root.data.size-label;
+                    color: #9c92b4;
+                    font-size: 11px;
+                }
+                Text {
+                    visible: root.data.seeders-label != "";
+                    text: root.data.seeders-label;
+                    color: #9c92b4;
+                    font-size: 11px;
+                }
+            }
+        }
+
+        ActionButton {
+            primary: true;
+            height: 34px;
+            text: root.busy ? "…" : root.data.action-label;
+            picked => { if (!root.busy) { root.picked(); } }
+        }
+    }
+
+    row-ta := TouchArea {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+    }
+}
+
+// ── Source picker dialog (Stage 3) ────────────────────────────────────────
+component SourceDialog inherits Rectangle {
+    in-out property <bool> shown: false;
+    in-out property <int> lang: 0;
+    in-out property <string> title;
+    in-out property <string> subtitle;
+    in-out property <bool> has-warning: false;
+    in-out property <string> warning;
+    in-out property <[SourceData]> sources;
+    in-out property <int> busy-source: -1;
+    callback closed();
+    callback source-action(int);
+
+    x: 0;
+    y: 0;
+    width: 100%;
+    height: 100%;
+    background: #07050cdb;
+    opacity: root.shown ? 1 : 0;
+    animate opacity { duration: 190ms; easing: ease-out; }
+
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        clicked => { root.closed(); }
+    }
+
+    Rectangle {
+        width: 600px;
+        height: 430px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 + (root.shown ? 0px : 16px);
+        border-radius: 24px;
+        background: @linear-gradient(160deg, #221a36f7 0%, #161221f8 60%, #14111df8 100%);
+        border-width: 1px;
+        border-color: #ffffff24;
+        drop-shadow-blur: 44px;
+        drop-shadow-color: #000000b0;
+        animate y { duration: 220ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+
+        TouchArea {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+        }
+
+        VerticalLayout {
+            padding-left: 22px;
+            padding-right: 22px;
+            padding-top: 20px;
+            padding-bottom: 18px;
+            spacing: 0px;
+
+            // Header
+            HorizontalLayout {
+                spacing: 12px;
+                cross-axis-alignment: center;
+
+                Rectangle {
+                    width: 42px;
+                    height: 42px;
+                    border-radius: 13px;
+                    background: @linear-gradient(135deg, #c4a7e72e 0%, #8fb8f61f 100%);
+                    border-width: 1px;
+                    border-color: #ffffff1c;
+
+                    Icon {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: 21px;
+                        height: 21px;
+                        kind: 4;
+                        color: #d9c9f2;
+                    }
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 3px;
+                    Text {
+                        text: root.title;
+                        color: #f6f0ff;
+                        font-size: 18px;
+                        font-weight: 700;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.subtitle;
+                        color: #9c92b4;
+                        font-size: 11px;
+                        overflow: elide;
+                    }
+                }
+
+                Rectangle {
+                    width: 32px;
+                    height: 32px;
+                    border-radius: 10px;
+                    background: close-ta.has-hover ? #ffffff12 : #ffffff08;
+                    border-width: 1px;
+                    border-color: #ffffff14;
+
+                    Text {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        text: "✕";
+                        color: close-ta.has-hover ? #f2ecfb : #9c92b4;
+                        font-size: 12px;
+                    }
+
+                    close-ta := TouchArea {
+                        x: 0;
+                        y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        mouse-cursor: pointer;
+                        clicked => { root.closed(); }
+                    }
+                }
+            }
+
+            Rectangle { height: 14px; }
+
+            // No-official warning
+            if root.has-warning : Rectangle {
+                height: 34px;
+                border-radius: 10px;
+                background: #e8c07d12;
+                border-width: 1px;
+                border-color: #e8c07d40;
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+                    Icon { kind: 11; color: #e8c07d; width: 15px; height: 15px; }
+                    Text {
+                        text: root.warning;
+                        color: #f0d49a;
+                        font-size: 11px;
+                        overflow: elide;
+                    }
+                }
+            }
+            if root.has-warning : Rectangle { height: 12px; }
+
+            // Sources list
+            Rectangle {
+                vertical-stretch: 1;
+                clip: true;
+
+                source-flick := Flickable {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+
+                    VerticalLayout {
+                        width: source-flick.width;
+                        spacing: 8px;
+
+                        for source[i] in root.sources : SourceRow {
+                            data: source;
+                            busy: root.busy-source == i;
+                            picked => { root.source-action(i); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ── Risk confirmation dialog (dangerous artifacts) ────────────────────────
+component RiskDialog inherits Rectangle {
+    in-out property <bool> shown: false;
+    in-out property <int> lang: 0;
+    in-out property <string> filename;
+    callback cancelled();
+    callback confirmed();
+
+    x: 0;
+    y: 0;
+    width: 100%;
+    height: 100%;
+    background: #07050cdb;
+    opacity: root.shown ? 1 : 0;
+    animate opacity { duration: 180ms; easing: ease-out; }
+
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        clicked => { root.cancelled(); }
+    }
+
+    Rectangle {
+        width: 420px;
+        height: 264px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 + (root.shown ? 0px : 14px);
+        border-radius: 22px;
+        background: @linear-gradient(160deg, #2a1a2af7 0%, #1b1220f8 60%, #17121ff8 100%);
+        border-width: 1px;
+        border-color: #e06c7555;
+        drop-shadow-blur: 40px;
+        drop-shadow-color: #000000b0;
+        animate y { duration: 210ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+
+        TouchArea {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+        }
+
+        VerticalLayout {
+            padding-left: 24px;
+            padding-right: 24px;
+            padding-top: 22px;
+            padding-bottom: 20px;
+            spacing: 0px;
+
+            HorizontalLayout {
+                spacing: 11px;
+                cross-axis-alignment: center;
+                Rectangle {
+                    width: 38px;
+                    height: 38px;
+                    border-radius: 12px;
+                    background: #e06c751f;
+                    border-width: 1px;
+                    border-color: #e06c7555;
+                    Icon {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: 19px;
+                        height: 19px;
+                        kind: 11;
+                        color: #f08d95;
+                    }
+                }
+                VerticalLayout {
+                    spacing: 2px;
+                    Text {
+                        text: root.lang == 0
+                            ? "Potentially unsafe file"
+                            : root.lang == 1
+                                ? "Потенційно небезпечний файл"
+                                : "Потенциально небезопасный файл";
+                        color: #f6d5d8;
+                        font-size: 16px;
+                        font-weight: 700;
+                    }
+                    Text {
+                        text: root.filename;
+                        color: #d99aa0;
+                        font-size: 11px;
+                        overflow: elide;
+                    }
+                }
+            }
+
+            Rectangle { height: 14px; }
+
+            Text {
+                wrap: word-wrap;
+                text: root.lang == 0
+                    ? "This download has no trusted publisher and looks executable. Only continue if you know where this file comes from."
+                    : root.lang == 1
+                        ? "Це завантаження не має довіреного видавця й схоже на виконуваний файл. Продовжуйте, лише якщо знаєте, звідки він."
+                        : "У этой загрузки нет доверенного издателя, и она похожа на исполняемый файл. Продолжайте, только если уверены в источнике.";
+                color: #bca6b8;
+                font-size: 12px;
+            }
+
+            Rectangle { vertical-stretch: 1; }
+
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: end;
+
+                ActionButton {
+                    height: 38px;
+                    text: root.lang == 0 ? "Cancel" : root.lang == 1 ? "Скасувати" : "Отмена";
+                    picked => { root.cancelled(); }
+                }
+                ActionButton {
+                    primary: true;
+                    height: 38px;
+                    text: root.lang == 0 ? "Download anyway" : root.lang == 1 ? "Все одно завантажити" : "Всё равно скачать";
+                    picked => { root.confirmed(); }
+                }
+            }
+        }
+    }
+}
+
 // ── Application window ────────────────────────────────────────────────────
 export component AppWindow inherits Window {
     in-out property <int> lang: 0;
@@ -1042,6 +1887,27 @@ export component AppWindow inherits Window {
     property <bool> launched: false;
     in-out property <bool> dialog-open: false;
     in-out property <bool> dialog-rendered: false;
+    // Search results pushed by lumen-core (Stage 3).
+    in-out property <int> results-state: 0;
+    in-out property <string> error-message;
+    in-out property <string> result-count-label;
+    in-out property <[TileRow]> tile-rows;
+    // Source dialog.
+    in-out property <bool> source-open: false;
+    in-out property <bool> source-rendered: false;
+    in-out property <string> source-title;
+    in-out property <string> source-subtitle;
+    in-out property <bool> source-has-warning: false;
+    in-out property <string> source-warning;
+    in-out property <[SourceData]> sources;
+    in-out property <int> source-busy: -1;
+    // Risk confirmation.
+    in-out property <bool> risk-open: false;
+    in-out property <bool> risk-rendered: false;
+    in-out property <string> risk-filename;
+    // Toast.
+    in-out property <bool> toast-visible: false;
+    in-out property <string> toast-text;
     // Closes the dialog 220 ms after `dialog-open` flips false, so the exit
     // animation can finish before the overlay is removed from rendering.
     property <bool> dialog-exit-timer: !root.dialog-open && root.dialog-rendered;
@@ -1051,9 +1917,27 @@ export component AppWindow inherits Window {
         running: root.dialog-exit-timer;
         triggered => { root.dialog-rendered = false; }
     }
+    property <bool> source-exit-timer: !root.source-open && root.source-rendered;
+    Timer {
+        interval: 220ms;
+        running: root.source-exit-timer;
+        triggered => { root.source-rendered = false; }
+    }
+    property <bool> risk-exit-timer: !root.risk-open && root.risk-rendered;
+    Timer {
+        interval: 220ms;
+        running: root.risk-exit-timer;
+        triggered => { root.risk-rendered = false; }
+    }
 
-    // Raised when the user submits a query; Stage 3 connects it to lumen-core.
     callback search-requested(string, int);
+    callback query-changed(string);
+    callback category-picked(int);
+    callback open-group(int);
+    callback source-action(int);
+    callback risk-confirm();
+    callback risk-cancel();
+    callback lang-changed(int);
 
     title: "Lumen — Universal Search";
     preferred-width: 1200px;
@@ -1244,19 +2128,19 @@ export component AppWindow inherits Window {
                         text: "EN";
                         horizontal-stretch: 1;
                         active: root.lang == 0;
-                        picked => { root.lang = 0; }
+                        picked => { root.lang = 0; root.lang-changed(0); }
                     }
                     LangOption {
                         text: "UK";
                         horizontal-stretch: 1;
                         active: root.lang == 1;
-                        picked => { root.lang = 1; }
+                        picked => { root.lang = 1; root.lang-changed(1); }
                     }
                     LangOption {
                         text: "RU";
                         horizontal-stretch: 1;
                         active: root.lang == 2;
-                        picked => { root.lang = 2; }
+                        picked => { root.lang = 2; root.lang-changed(2); }
                     }
                 }
 
@@ -1320,8 +2204,18 @@ export component AppWindow inherits Window {
                         animate y { duration: 200ms; easing: ease-out; }
                         lang: root.lang;
                         query <=> root.query;
-                        category <=> root.category;
+                        category: root.category;
+                        results-state: root.results-state;
+                        error-message: root.error-message;
+                        result-count-label: root.result-count-label;
+                        tile-rows: root.tile-rows;
                         search-requested(q, c) => { root.search-requested(q, c); }
+                        query-changed(q) => { root.query-changed(q); }
+                        category-picked(c) => {
+                            root.category = c;
+                            root.category-picked(c);
+                        }
+                        open-group(idx) => { root.open-group(idx); }
                     }
 
                     EmptyView {
@@ -1511,7 +2405,7 @@ export component AppWindow inherits Window {
                         app-version: root.app-version;
                         download-dir: root.download-dir;
                         platform-label: root.platform-label;
-                        picked-lang(l) => { root.lang = l; }
+                        picked-lang(l) => { root.lang = l; root.lang-changed(l); }
                     }
                 }
             }
@@ -1529,6 +2423,70 @@ export component AppWindow inherits Window {
             app-version: root.app-version;
             platform-label: root.platform-label;
             closed => { root.dialog-open = false; }
+        }
+
+        SourceDialog {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            shown: root.source-open;
+            visible: root.source-rendered;
+            lang: root.lang;
+            title: root.source-title;
+            subtitle: root.source-subtitle;
+            has-warning: root.source-has-warning;
+            warning: root.source-warning;
+            sources: root.sources;
+            busy-source: root.source-busy;
+            closed => { root.source-open = false; }
+            source-action(i) => { root.source-action(i); }
+        }
+
+        RiskDialog {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            shown: root.risk-open;
+            visible: root.risk-rendered;
+            lang: root.lang;
+            filename: root.risk-filename;
+            cancelled => { root.risk-cancel(); }
+            confirmed => { root.risk-confirm(); }
+        }
+
+        // Toast
+        Rectangle {
+            x: parent.width - 420px;
+            y: parent.height - 62px + (root.toast-visible ? 0px : 10px);
+            width: 388px;
+            height: 46px;
+            border-radius: 14px;
+            background: #221a36f2;
+            border-width: 1px;
+            border-color: #c4a7e755;
+            drop-shadow-blur: 26px;
+            drop-shadow-color: #000000a6;
+            opacity: root.toast-visible ? 1 : 0;
+            animate opacity { duration: 180ms; easing: ease-out; }
+            animate y { duration: 200ms; easing: ease-out; }
+
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 10px;
+                cross-axis-alignment: center;
+
+                Icon { kind: 11; color: #a8d8a0; width: 17px; height: 17px; }
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.toast-text;
+                    color: #f2ecfb;
+                    font-size: 13px;
+                    overflow: elide;
+                }
+            }
         }
     }
 }

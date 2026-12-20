@@ -117,6 +117,8 @@ npm run tauri dev
 (cd crates/lumen-core && cargo test --lib)
 # тонкий Tauri-адаптер (команди/події для React)
 (cd src-tauri && cargo test --lib)
+# нативний Slint-застосунок (хелпери UI/пошуку)
+(cd crates/lumen-app && cargo test)
 # живі мережеві тести ядра
 (cd crates/lumen-core && cargo test --lib -- --ignored)
 ```
@@ -205,7 +207,7 @@ lumen/
 │   └── Cargo.toml
 ├── crates/lumen-app/            # нативний застосунок Slint (ADR-015, етап 2; WIP)
 │   ├── src/main.rs              # запуск вікна, метадані з lumen-core
-│   ├── ui/app.slint             # оболонка: навігація, тема, зірка, i18n, рух, діалог «Про»
+│   ├── ui/app.slint             # оболонка: навігація, тема, зірка, i18n, пошук/плитки, діалоги
 │   ├── fonts/                   # Noto Sans Regular/Bold (OFL, кирилиця, вбудовані)
 │   ├── build.rs                 # компіляція .slint
 │   └── Cargo.toml
