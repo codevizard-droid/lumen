@@ -42,6 +42,14 @@ hex = "0.4"
 quick-xml = "0.42"
 flate2 = "1"
 
+[features]
+# Production builds embed the frontend (dist/) and serve it through Tauri's
+# custom protocol. Without this feature Tauri treats the binary as a dev build
+# and loads http://localhost:1420 instead ("Connection refused" in the window).
+# `tauri build` enables it automatically; a bare `cargo build --release` must
+# pass `--features custom-protocol`.
+custom-protocol = ["tauri/custom-protocol"]
+
 [target.'cfg(target_os = "windows")'.dependencies]
 # Only what antivirus.rs uses: COM (CoCreateInstance/CoInitializeEx) and
 # IAttachmentExecute from the Shell module. PCWSTR comes from windows::core.

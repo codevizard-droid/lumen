@@ -59,7 +59,7 @@ jobs:
       - name: Build standalone binary
         run: |
           npm run build
-          cargo build --release --manifest-path src-tauri/Cargo.toml
+          cargo build --release --features custom-protocol --manifest-path src-tauri/Cargo.toml
           rm -rf updater-out
           mkdir -p updater-out
           cp src-tauri/target/release/lumen updater-out/lumen-linux-x86_64

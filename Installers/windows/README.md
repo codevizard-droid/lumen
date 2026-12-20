@@ -133,7 +133,7 @@ export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat ~/.config/lumen/updater/lumen.k
 # 1. Автономний бінарник збирається ДО AppImage: tauri build патчить
 #    target/release/lumen маркером AppImage, а tar.gz має містити сирий бінарник.
 npm run build
-cargo build --release --manifest-path src-tauri/Cargo.toml
+cargo build --release --features custom-protocol --manifest-path src-tauri/Cargo.toml
 rm -rf release appimage-out updater-out
 mkdir -p release appimage-out updater-out
 cp src-tauri/target/release/lumen updater-out/lumen-linux-x86_64
