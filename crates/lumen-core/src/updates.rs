@@ -300,6 +300,7 @@ fn parse_snap_updates(
     updates
 }
 
+#[cfg(any(target_os = "windows", test))]
 fn strip_ansi(input: &str) -> String {
     let mut result = String::with_capacity(input.len());
     let mut chars = input.chars().peekable();
@@ -320,6 +321,7 @@ fn strip_ansi(input: &str) -> String {
     result
 }
 
+#[cfg(any(target_os = "windows", test))]
 fn token_starts(line: &str) -> Vec<usize> {
     let chars: Vec<char> = line.chars().collect();
     let mut starts = Vec::new();
@@ -340,6 +342,7 @@ fn token_starts(line: &str) -> Vec<usize> {
 /// Parse the fixed-width table printed by `winget upgrade --include-unknown`.
 /// Column positions are taken from the header line, so spaces inside package
 /// names do not break the parsing.
+#[cfg(any(target_os = "windows", test))]
 fn parse_winget_upgrade_table(output: &str) -> Vec<SoftwareUpdate> {
     let clean = strip_ansi(output);
     let lines: Vec<&str> = clean

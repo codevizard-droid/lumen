@@ -82,7 +82,7 @@ pub async fn install_lumen_update(
         .map_err(|e| e.to_string())?;
 
     #[cfg(not(windows))]
-    return app.restart();
+    app.restart();
 
     #[cfg(windows)]
     Ok(())

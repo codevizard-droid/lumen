@@ -1,0 +1,26 @@
+[package]
+name = "lumen-app"
+version = "0.1.6"
+description = "Lumen — native Rust desktop application (Slint)"
+authors = ["codevizard-droid"]
+edition = "2024"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/codevizard-droid/lumen"
+
+[[bin]]
+name = "lumen"
+path = "src/main.rs"
+
+[dependencies]
+slint = "1.19"
+lumen-core = { path = "../lumen-core" }
+
+[build-dependencies]
+slint-build = "1.19"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true

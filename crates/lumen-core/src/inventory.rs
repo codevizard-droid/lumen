@@ -224,6 +224,7 @@ fn parse_snap_inventory(output: &str) -> Vec<InstalledApp> {
     apps
 }
 
+#[cfg(any(target_os = "windows", test))]
 fn optional_string(value: Option<&serde_json::Value>) -> Option<String> {
     value
         .and_then(|value| value.as_str())
@@ -234,6 +235,7 @@ fn optional_string(value: Option<&serde_json::Value>) -> Option<String> {
 
 /// Parse the JSON emitted by the Windows Uninstall registry PowerShell scan.
 /// `ConvertTo-Json` may emit either an array or a single object.
+#[cfg(any(target_os = "windows", test))]
 fn parse_registry_json(output: &str) -> Vec<InstalledApp> {
     let clean = output.trim_start_matches('\u{feff}').trim();
     if clean.is_empty() {

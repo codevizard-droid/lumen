@@ -203,6 +203,12 @@ lumen/
 │   │       └── winget.rs         # Winget (маніфести microsoft/winget-pkgs)
 │   ├── migrations/              # SQLx-міграції SQLite (download_tasks, torrent_tasks, …)
 │   └── Cargo.toml
+├── crates/lumen-app/            # нативний застосунок Slint (ADR-015, етап 2; WIP)
+│   ├── src/main.rs              # запуск вікна, метадані з lumen-core
+│   ├── ui/app.slint             # оболонка: навігація, тема, зірка, i18n, рух, діалог «Про»
+│   ├── fonts/                   # Noto Sans Regular/Bold (OFL, кирилиця, вбудовані)
+│   ├── build.rs                 # компіляція .slint
+│   └── Cargo.toml
 ├── src-tauri/                   # тонкий адаптер Tauri (до етапу 8)
 │   ├── src/
 │   │   ├── app_updater.rs       # перевірка/встановлення оновлень Lumen (Minisign)
