@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Living index — 7 approved, 3 proposed, 3 superseded |
-| **Last updated** | 2026-12-16 |
+| **Status** | Living index — 7 approved, 4 proposed, 3 superseded |
+| **Last updated** | 2026-12-20 |
 | **Owner** | Lumen project owner |
-| **Next available number** | `ADR-015` |
+| **Next available number** | `ADR-016` |
 | **Companion documents** | [PROJECT_VISION.md](../PROJECT_VISION.md), [ROADMAP.md](../ROADMAP.md) |
 
 > An ADR is the project's memory. It records **why** an important architectural
@@ -121,8 +121,9 @@ irreversible choice.
 | [ADR-012](ADR-012-minisign-auto-update.md) | Auto-update via `tauri-plugin-updater` and Minisign signatures | APPROVED | Retrospective | 2026-12-16 | 010 |
 | [ADR-013](ADR-013-linux-driver-source.md) | Platform-specific driver sources; Linux uses distribution packages | APPROVED | Retrospective | 2026-12-16 | 004, 008, 014 |
 | [ADR-014](ADR-014-privileged-driver-install.md) | Privileged driver installation from the driver centre | APPROVED | Retrospective | 2026-12-16 | 009, 013 |
+| [ADR-015](ADR-015-native-rust-gui.md) | Native Rust GUI toolkit: replace Tauri WebView/React with Slint | PROPOSED | Prospective | 2026-12-20 | 001, 011, 012 |
 
-**Summary:** 7 approved, 3 proposed, 0 rejected, 3 superseded. ADR-002 (browser
+**Summary:** 7 approved, 4 proposed, 0 rejected, 3 superseded. ADR-002 (browser
 handoff for web pages) was removed by owner decision on 2026-11-26.
 
 ---
@@ -168,7 +169,8 @@ lie. They are **not** permission to start coding before the documentation gate.
 
 ## 7. Decision queue (not yet numbered)
 
-The next ADR number is `ADR-015`. These topics need an ADR, but only when the
+The next ADR number is `ADR-016` (`ADR-015` is the proposed native GUI
+toolkit decision awaiting owner approval). These topics need an ADR, but only when the
 roadmap reaches them. Do not reserve numbers in advance.
 
 | Topic | Needed before | Notes |
