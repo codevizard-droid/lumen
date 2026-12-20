@@ -29,3 +29,6 @@ Installers/linux/SHA256SUMS.txt
 *.key.pub
 *.sec
 __pycache__/
+
+# Slint spike build output
+spike/**/target

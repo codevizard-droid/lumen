@@ -1,0 +1,499 @@
+// Stage 0 spike: native Slint shell for Lumen (no WebView, no HTML/CSS/JS).
+// Checks: pastel theme, star mark, Cyrillic text input and i18n, launch
+// animation, tile hover motion and a simulated download progress animation.
+
+// Noto Sans (OFL) embedded at compile time: Noto Sans Regular + Bold (Cyrillic).
+import "../fonts/NotoSans-Regular.ttf";
+import "../fonts/NotoSans-Bold.ttf";
+
+component StarMark inherits Path {
+    viewbox-width: 512;
+    viewbox-height: 512;
+    commands: "M 256 96 L 286 226 L 416 256 L 286 286 L 256 416 L 226 286 L 96 256 L 226 226 Z";
+    fill: @linear-gradient(135deg, #c4a7e7 0%, #8fb8f6 50%, #a8d8a0 100%);
+}
+
+component Pill inherits Rectangle {
+    in-out property <string> text;
+    in-out property <bool> active: false;
+    callback picked();
+
+    height: 38px;
+    border-radius: 19px;
+    background: root.active
+        ? @linear-gradient(90deg, #c4a7e7 0%, #8fb8f6 100%)
+        : #ffffff0d;
+    border-width: 1px;
+    border-color: root.active ? transparent : #ffffff1a;
+    animate background { duration: 180ms; easing: ease-out; }
+
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        alignment: center;
+        cross-axis-alignment: center;
+
+        Text {
+            text: root.text;
+            color: root.active ? #171021 : #d5cce6;
+            font-size: 14px;
+            font-weight: 600;
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.picked(); }
+    }
+}
+
+component ActionButton inherits Rectangle {
+    in-out property <string> text;
+    in-out property <bool> primary: false;
+    callback picked();
+
+    height: 42px;
+    border-radius: 12px;
+    background: root.primary ? #c4a7e7 : #ffffff10;
+    border-width: 1px;
+    border-color: root.primary ? #ffffff33 : #ffffff1f;
+
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        alignment: center;
+        cross-axis-alignment: center;
+
+        Text {
+            text: root.text;
+            color: root.primary ? #171021 : #e7dff5;
+            font-size: 15px;
+            font-weight: 600;
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.picked(); }
+    }
+}
+
+export component AppWindow inherits Window {
+    in-out property <int> lang: 0;
+    property <bool> launched: false;
+    property <int> progress: 0;
+    property <bool> downloading: false;
+    property <string> query <=> search.text;
+
+    callback cycle-language();
+
+    title: "Lumen — Slint spike";
+    preferred-width: 1120px;
+    preferred-height: 760px;
+    min-width: 900px;
+    min-height: 620px;
+    background: @linear-gradient(160deg, #130f1e 0%, #0c0a13 55%, #0e1018 100%);
+    default-font-family: "Noto Sans";
+    forward-focus: search;
+
+    // Launch motion: the whole content fades and settles into place once.
+    Timer {
+        interval: 30ms;
+        running: !root.launched;
+        triggered => { root.launched = true; }
+    }
+
+    // Simulated download progress for the tile animation demo.
+    Timer {
+        interval: 45ms;
+        running: root.downloading;
+        triggered => {
+            if (root.progress >= 100) {
+                root.downloading = false;
+            } else {
+                root.progress = root.progress + 2;
+            }
+        }
+    }
+
+    VerticalLayout {
+        opacity: root.launched ? 1 : 0;
+        y: root.launched ? 0px : 16px;
+        animate opacity { duration: 500ms; easing: ease-out; }
+        animate y { duration: 500ms; easing: ease-out; }
+
+        padding: 28px;
+        spacing: 0px;
+
+        // ── Header ──────────────────────────────────────────────────────
+        HorizontalLayout {
+            height: 56px;
+            spacing: 14px;
+
+            Rectangle {
+                width: 46px;
+                height: 46px;
+                border-radius: 14px;
+                background: @linear-gradient(135deg, #c4a7e72e 0%, #8fb8f61f 55%, #a8d8a01a 100%);
+                border-width: 1px;
+                border-color: #ffffff1f;
+                drop-shadow-blur: 22px;
+                drop-shadow-color: #c4a7e766;
+
+                StarMark {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 30px;
+                    height: 30px;
+                }
+            }
+
+            VerticalLayout {
+                alignment: start;
+                padding-top: 3px;
+                spacing: 2px;
+
+                Text {
+                    text: "LUMEN";
+                    color: #d9c9f2;
+                    font-size: 19px;
+                    font-weight: 700;
+                    letter-spacing: 4px;
+                }
+                Text {
+                    text: root.lang == 0 ? "UNIVERSAL SEARCH"
+                        : root.lang == 1 ? "УНІВЕРСАЛЬНИЙ ПОШУК"
+                        : "УНИВЕРСАЛЬНЫЙ ПОИСК";
+                    color: #8f84a8;
+                    font-size: 10px;
+                    letter-spacing: 2.4px;
+                }
+            }
+
+            Rectangle { horizontal-stretch: 1; }
+
+            ActionButton {
+                text: "EN / UK / RU";
+                picked => { root.cycle-language(); }
+            }
+
+            ActionButton {
+                text: root.lang == 0 ? "Downloads"
+                    : root.lang == 1 ? "Завантаження"
+                    : "Загрузки";
+            }
+        }
+
+        Rectangle { height: 22px; }
+
+        // ── Search bar ──────────────────────────────────────────────────
+        Rectangle {
+            height: 62px;
+            border-radius: 18px;
+            background: #ffffff0a;
+            border-width: 1px;
+            border-color: #c4a7e74d;
+
+            HorizontalLayout {
+                padding-left: 18px;
+                padding-right: 10px;
+                spacing: 12px;
+                cross-axis-alignment: center;
+
+                Text {
+                    text: "⌕";
+                    color: #b9a9d6;
+                    font-size: 24px;
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: 100%;
+                    Text {
+                        visible: search.text == "";
+                        x: 0;
+                        width: parent.width;
+                        y: (parent.height - self.height) / 2;
+                        horizontal-alignment: left;
+                        text: root.lang == 0
+                            ? "Search for apps, files, media…"
+                            : root.lang == 1
+                                ? "Пошук програм, файлів, медіа…"
+                                : "Поиск программ, файлов, медиа…";
+                        color: #8f84a8;
+                        font-size: 16px;
+                    }
+                    search := TextInput {
+                        x: 0;
+                        width: 100%;
+                        y: (parent.height - self.height) / 2;
+                        height: 28px;
+                        color: #f2ecfb;
+                        font-size: 16px;
+                        single-line: true;
+                        accepted => {
+                            if (root.progress == 100) {
+                                root.progress = 0;
+                            }
+                            root.downloading = true;
+                        }
+                    }
+                }
+
+                ActionButton {
+                    primary: true;
+                    text: root.lang == 0 ? "Search"
+                        : root.lang == 1 ? "Знайти"
+                        : "Найти";
+                    picked => {
+                        if (root.progress == 100) {
+                            root.progress = 0;
+                        }
+                        root.downloading = true;
+                    }
+                }
+            }
+        }
+
+        Rectangle { height: 18px; }
+
+        // ── Category pills ──────────────────────────────────────────────
+        HorizontalLayout {
+            height: 38px;
+            spacing: 10px;
+
+            Pill { text: root.lang == 0 ? "All" : root.lang == 1 ? "Усе" : "Всё"; active: true; }
+            Pill { text: root.lang == 0 ? "Apps" : root.lang == 1 ? "Програми" : "Программы"; }
+            Pill { text: root.lang == 0 ? "Documents" : root.lang == 1 ? "Документи" : "Документы"; }
+            Pill { text: root.lang == 0 ? "Media" : root.lang == 1 ? "Медіа" : "Медиа"; }
+            Pill { text: root.lang == 0 ? "Drivers" : root.lang == 1 ? "Драйвери" : "Драйверы"; }
+            Pill { text: root.lang == 0 ? "Updates" : root.lang == 1 ? "Оновлення" : "Обновления"; }
+            Rectangle { horizontal-stretch: 1; }
+        }
+
+        Rectangle { height: 26px; }
+
+        // ── Content area: hero + one animated result tile ───────────────
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 22px;
+
+            // Empty-state hero
+            Rectangle {
+                horizontal-stretch: 5;
+                border-radius: 22px;
+                background: #ffffff05;
+                border-width: 1px;
+                border-color: #ffffff0d;
+
+                VerticalLayout {
+                    alignment: center;
+                    cross-axis-alignment: center;
+                    padding: 28px;
+                    spacing: 14px;
+
+                    Rectangle {
+                        width: 96px;
+                        height: 96px;
+                        border-radius: 28px;
+                        background: #ffffff0a;
+                        border-width: 1px;
+                        border-color: #ffffff14;
+                        drop-shadow-blur: 30px;
+                        drop-shadow-color: #8fb8f64d;
+
+                        Text {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            text: "⌕";
+                            color: #b9a9d6;
+                            font-size: 46px;
+                        }
+                    }
+
+                    Text {
+                        horizontal-alignment: center;
+                        text: root.lang == 0 ? "Find a file, not a website"
+                            : root.lang == 1 ? "Знайдіть файл, а не сайт"
+                            : "Найдите файл, а не сайт";
+                        color: #f2ecfb;
+                        font-size: 24px;
+                        font-weight: 700;
+                    }
+
+                    Text {
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                        width: 80%;
+                        text: root.lang == 0
+                            ? "Search for an app, document or media file. Lumen finds the best sources and downloads the file directly into the app."
+                            : root.lang == 1
+                                ? "Шукайте програму, документ або медіафайл. Lumen знаходить найкращі джерела й завантажує файл прямо в застосунок."
+                                : "Ищите программу, документ или медиафайл. Lumen находит лучшие источники и загружает файл прямо в приложение.";
+                        color: #9c92b4;
+                        font-size: 14px;
+                    }
+
+                    Rectangle {
+                        width: 220px;
+                        height: 1px;
+                        background: #ffffff14;
+                    }
+
+                    Text {
+                        horizontal-alignment: center;
+                        text: root.lang == 0
+                            ? "Type in Ukrainian or Russian to test Cyrillic input."
+                            : root.lang == 1
+                                ? "Введіть українською чи російською, щоб перевірити кирилицю."
+                                : "Введите на украинском или русском, чтобы проверить кириллицу.";
+                        color: #8f84a8;
+                        font-size: 12px;
+                    }
+                }
+            }
+
+            // Result tile with hover lift and download progress animation
+            Rectangle {
+                horizontal-stretch: 4;
+
+                tile := Rectangle {
+                    x: 0;
+                    width: parent.width;
+                    height: 210px;
+                    y: (parent.height - self.height) / 2 - 14px + (ta.has-hover ? -5px : 0px);
+                    border-radius: 22px;
+                    background: ta.has-hover ? #1d1630f2 : #171222cc;
+                    border-width: 1px;
+                    border-color: ta.has-hover ? #c4a7e799 : #ffffff14;
+                    drop-shadow-blur: ta.has-hover ? 36px : 18px;
+                    drop-shadow-color: ta.has-hover ? #c4a7e740 : #00000066;
+                    animate background { duration: 160ms; easing: ease-out; }
+                    animate border-color { duration: 160ms; easing: ease-out; }
+                    animate y { duration: 160ms; easing: ease-out; }
+                    animate drop-shadow-blur { duration: 160ms; easing: ease-out; }
+
+                    ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            if (root.progress == 100) {
+                                root.progress = 0;
+                            }
+                            root.downloading = true;
+                        }
+                    }
+
+                    VerticalLayout {
+                        padding: 20px;
+                        spacing: 12px;
+
+                        HorizontalLayout {
+                            spacing: 12px;
+
+                            Rectangle {
+                                width: 44px;
+                                height: 44px;
+                                border-radius: 12px;
+                                background: @linear-gradient(135deg, #c4a7e740 0%, #8fb8f640 100%);
+
+                                StarMark {
+                                    x: 10px;
+                                    y: 10px;
+                                    width: 24px;
+                                    height: 24px;
+                                }
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 2px;
+                                Text {
+                                    text: "Lumen_0.1.6_linux_x86_64.tar.gz";
+                                    color: #f2ecfb;
+                                    font-size: 16px;
+                                    font-weight: 700;
+                                }
+                                Text {
+                                    text: root.lang == 0 ? "Official · GitHub Releases · 8.6 MB"
+                                        : root.lang == 1 ? "Офіційне · GitHub Releases · 8,6 МБ"
+                                        : "Официальное · GitHub Releases · 8,6 МБ";
+                                    color: #9c92b4;
+                                    font-size: 12px;
+                                }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+
+                        Rectangle { vertical-stretch: 1; }
+
+                        // Animated progress track
+                        Rectangle {
+                            height: 10px;
+                            border-radius: 5px;
+                            background: #ffffff12;
+
+                            Rectangle {
+                                x: 0;
+                                y: 0;
+                                width: parent.width * root.progress / 100;
+                                height: 100%;
+                                border-radius: 5px;
+                                background: @linear-gradient(90deg, #c4a7e7 0%, #8fb8f6 55%, #a8d8a0 100%);
+                                animate width { duration: 90ms; easing: linear; }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            height: 42px;
+                            spacing: 12px;
+                            cross-axis-alignment: center;
+
+                            Text {
+                                text: root.progress == 100
+                                    ? (root.lang == 0 ? "Downloaded" : root.lang == 1 ? "Завантажено" : "Загружено")
+                                    : (root.downloading
+                                        ? (root.lang == 0 ? "Downloading… " : root.lang == 1 ? "Завантаження… " : "Загрузка… ")
+                                        : (root.lang == 0 ? "Ready" : root.lang == 1 ? "Готово" : "Готово"));
+                                color: root.progress == 100 ? #a8d8a0 : #9c92b4;
+                                font-size: 13px;
+                            }
+
+                            Rectangle { horizontal-stretch: 1; }
+
+                            ActionButton {
+                                primary: root.progress != 100;
+                                text: root.progress == 100
+                                    ? (root.lang == 0 ? "Downloaded" : root.lang == 1 ? "Завантажено" : "Загружено")
+                                    : root.downloading
+                                        ? (root.lang == 0 ? "Pause" : root.lang == 1 ? "Пауза" : "Пауза")
+                                        : (root.lang == 0 ? "Download" : root.lang == 1 ? "Завантажити" : "Загрузить");
+                                picked => {
+                                    if (root.progress == 100) {
+                                        root.progress = 0;
+                                    } else {
+                                        root.downloading = !root.downloading;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Text {
+                    x: 0;
+                    width: parent.width;
+                    y: tile.y + tile.height + 14px;
+                    horizontal-alignment: center;
+                    text: root.lang == 0
+                        ? "Hover the tile, click it, or press Enter in the search field to run the progress animation."
+                        : root.lang == 1
+                            ? "Наведіть на плитку, клікніть її або натисніть Enter у полі пошуку, щоб запустити анімацію."
+                            : "Наведите на плитку, кликните её или нажмите Enter в поле поиска, чтобы запустить анимацию.";
+                    color: #7d7396;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}
