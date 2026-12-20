@@ -1,11 +1,11 @@
 # ADR-001: Desktop stack — Tauri 2 + Rust over Electron
 
-Status: PROPOSED
+Status: SUPERSEDED
 Date: 2026-11-25
 Record type: Retrospective
 Implemented in: v0.1.0 (2026-11-21)
 Supersedes: —
-Superseded by: —
+Superseded by: ADR-015 (native Rust GUI / Slint; migration in progress)
 
 ## Context
 

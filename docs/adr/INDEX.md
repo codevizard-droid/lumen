@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Living index — 7 approved, 4 proposed, 3 superseded |
+| **Status** | Living index — 8 approved, 3 proposed, 4 superseded |
 | **Last updated** | 2026-12-20 |
 | **Owner** | Lumen project owner |
 | **Next available number** | `ADR-016` |
@@ -26,9 +26,11 @@
 
 **Approval is explicit.** A merged pull request, a shipped feature, or an agent's
 agreement does not approve an ADR. The owner must say `APPROVED` (or the
-equivalent in writing). ADR-001 and ADR-004…005 remain **PROPOSED** even
-though parts of their decisions already exist in code: the records still need
-sign-off. ADR-008 was approved with the owner's 2026-11-26 task instruction to
+equivalent in writing). ADR-004…005 remain **PROPOSED** even though parts of
+their decisions already exist in code: the records still need sign-off.
+ADR-001 was superseded by the approved ADR-015 on 2026-12-20; the Tauri stack
+remains in the 0.1.x releases until the Slint migration cutover. ADR-008 was
+approved with the owner's 2026-11-26 task instruction to
 remove web pages and implement file-first results. On 2026-12-16 the owner
 approved ADR-009…014 (persistence, embedded BitTorrent, AGPL-3.0-or-later,
 Minisign auto-update, platform-specific driver sources, privileged driver
@@ -108,7 +110,7 @@ irreversible choice.
 
 | ID | Title | Status | Type | Date | Related |
 |---|---|---|---|---|---|
-| [ADR-001](ADR-001-tauri-over-electron.md) | Desktop stack: Tauri 2 + Rust over Electron | PROPOSED | Retrospective | 2026-11-25 | 008, 010 |
+| [ADR-001](ADR-001-tauri-over-electron.md) | Desktop stack: Tauri 2 + Rust over Electron | SUPERSEDED (→ 015) | Retrospective | 2026-11-25 | 008, 010, 015 |
 | [ADR-003](ADR-003-no-persistence-in-v0.1.md) | No persistence layer in v0.1 (SQLite/JSON deferred) | SUPERSEDED (→ 009) | Retrospective | 2026-11-25 | 006 |
 | [ADR-004](ADR-004-advisory-risk-labels.md) | Advisory risk labels, never verification claims | PROPOSED | Retrospective | 2026-11-25 | 005, 008, 013 |
 | [ADR-005](ADR-005-federated-providers.md) | Federated providers with local ranking | PROPOSED | Retrospective | 2026-11-25 | 001, 004, 008 |
@@ -121,9 +123,9 @@ irreversible choice.
 | [ADR-012](ADR-012-minisign-auto-update.md) | Auto-update via `tauri-plugin-updater` and Minisign signatures | APPROVED | Retrospective | 2026-12-16 | 010 |
 | [ADR-013](ADR-013-linux-driver-source.md) | Platform-specific driver sources; Linux uses distribution packages | APPROVED | Retrospective | 2026-12-16 | 004, 008, 014 |
 | [ADR-014](ADR-014-privileged-driver-install.md) | Privileged driver installation from the driver centre | APPROVED | Retrospective | 2026-12-16 | 009, 013 |
-| [ADR-015](ADR-015-native-rust-gui.md) | Native Rust GUI toolkit: replace Tauri WebView/React with Slint | PROPOSED | Prospective | 2026-12-20 | 001, 011, 012 |
+| [ADR-015](ADR-015-native-rust-gui.md) | Native Rust GUI toolkit: replace Tauri WebView/React with Slint | APPROVED | Prospective | 2026-12-20 | 001, 011, 012 |
 
-**Summary:** 7 approved, 4 proposed, 0 rejected, 3 superseded. ADR-002 (browser
+**Summary:** 8 approved, 3 proposed, 0 rejected, 4 superseded. ADR-002 (browser
 handoff for web pages) was removed by owner decision on 2026-11-26.
 
 ---
@@ -134,7 +136,7 @@ Use this map to find the relevant record before proposing a change.
 
 | Domain | Decision | ADR |
 |---|---|---|
-| Desktop runtime | Tauri 2 + Rust + React; no Electron | 001 |
+| Desktop runtime | Tauri 2 + Rust + React; no Electron → superseded by native Slint GUI (ADR-015, migration stages in ROADMAP) | 001, 015 |
 | Page vs file | File-first only; no browser handoff; Web contributes direct files only | 008 |
 | Persistence | SQLite via SQLx (`db.rs`, migrations) stores history, settings, download tasks, torrent tasks, AV cache; startup restore | 009 (supersedes 003) |
 | Trust | Advisory `safe` / `caution` / `danger`; source trust `Official` / `Verified` / `Community` | 004, 008 |
@@ -169,8 +171,7 @@ lie. They are **not** permission to start coding before the documentation gate.
 
 ## 7. Decision queue (not yet numbered)
 
-The next ADR number is `ADR-016` (`ADR-015` is the proposed native GUI
-toolkit decision awaiting owner approval). These topics need an ADR, but only when the
+The next ADR number is `ADR-016`. These topics need an ADR, but only when the
 roadmap reaches them. Do not reserve numbers in advance.
 
 | Topic | Needed before | Notes |

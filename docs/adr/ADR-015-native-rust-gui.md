@@ -1,9 +1,9 @@
 # ADR-015: Native Rust GUI toolkit (replace Tauri WebView/React with Slint)
 
-Status: PROPOSED
+Status: APPROVED
 Date: 2026-12-20
 Record type: Prospective
-Supersedes: ADR-001 (only once this ADR is APPROVED and implemented)
+Supersedes: ADR-001
 Superseded by: —
 
 ## Context
