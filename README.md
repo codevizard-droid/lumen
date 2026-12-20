@@ -113,9 +113,12 @@ npm run tauri dev
 ### Тестування
 
 ```bash
-cd src-tauri
-cargo test --lib              # офлайн-тести без мережі
-cargo test --lib -- --ignored # живі мережеві тести пошуку, оновлень, інвентарю та завантаження
+# ядро без Tauri: пошук, резолвер, завантажувач, драйвери, оновлення
+(cd crates/lumen-core && cargo test --lib)
+# тонкий Tauri-адаптер (команди/події для React)
+(cd src-tauri && cargo test --lib)
+# живі мережеві тести ядра
+(cd crates/lumen-core && cargo test --lib -- --ignored)
 ```
 
 ### Збірка
@@ -161,16 +164,16 @@ lumen/
 │   │                            # DriverInstallDialog
 │   ├── lib/                     # types, formatting helpers, trust/risk labels, i18n
 │   └── App.tsx                  # головний екран і стан
-├── src-tauri/
+├── crates/lumen-core/            # ядро без залежності від GUI/Tauri (ADR-015, етап 1)
 │   ├── src/
 │   │   ├── antivirus.rs         # сканер антивірусу завантажених файлів
-│   │   ├── app_updater.rs       # перевірка/встановлення оновлень Lumen (Minisign)
 │   │   ├── db.rs                # SQLite: історія пошуку, завдання, налаштування
 │   │   ├── device.rs            # сканер пристроїв (PowerShell / lspci / lsusb)
-│   │   ├── downloader.rs        # двигун завантажень, черга, `.part`-продовження та команди Tauri
+│   │   ├── downloader.rs        # двигун завантажень, черга, `.part`-продовження
+│   │   ├── events.rs            # EventSink — абстракція подій для GUI-адаптерів
 │   │   ├── installer.rs         # підготовка й привілейоване встановлення драйверів (pkexec/термінал)
 │   │   ├── inventory.rs         # інвентар встановлених програм (пакети Linux, реєстр Windows)
-│   │   ├── lib.rs               # налаштування Tauri та реєстрація команд
+│   │   ├── lib.rs               # Core, спільні операції пошуку/резолву
 │   │   ├── models.rs            # SearchResult, FileGroup, TrustLevel, DownloadTask…
 │   │   ├── ranking.rs           # нечітка оцінка релевантності
 │   │   ├── resolver.rs          # перетворення джерел на прямі посилання файлів
@@ -199,6 +202,13 @@ lumen/
 │   │       ├── web.rs            # веб-пошук лише прямих файлів
 │   │       └── winget.rs         # Winget (маніфести microsoft/winget-pkgs)
 │   ├── migrations/              # SQLx-міграції SQLite (download_tasks, torrent_tasks, …)
+│   └── Cargo.toml
+├── src-tauri/                   # тонкий адаптер Tauri (до етапу 8)
+│   ├── src/
+│   │   ├── app_updater.rs       # перевірка/встановлення оновлень Lumen (Minisign)
+│   │   ├── lib.rs               # команди/події Tauri → lumen-core, налаштування вікна
+│   │   └── main.rs
+│   ├── tauri.conf.json
 │   └── Cargo.toml
 ├── docs/                        # візія, дорожня карта, ADR
 │   ├── ROADMAP.md
@@ -306,7 +316,7 @@ Lumen перевіряє наявність нової версії під ча�
 ## Примітки
 
 - Провайдери пошуку підключаються через трейт `SearchProvider`; новий провайдер
-  реєструється в `src-tauri/src/search/mod.rs`.
+  реєструється в `crates/lumen-core/src/search/mod.rs`.
 - Неавтентифікований GitHub API обмежений 60 запитами на годину.
 - Торент-результати підтримуються вбудованим клієнтом `librqbit`.
 - Веб-провайдер — лише джерело прямих файлів: ніколи не показує HTML-сторінку

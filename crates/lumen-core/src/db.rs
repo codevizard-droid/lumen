@@ -1,8 +1,7 @@
 use crate::models::{DownloadTask, TorrentTask, AvCacheEntry, AvResult, AvEngine};
 use chrono::{DateTime, Utc};
 use sqlx::{migrate::MigrateDatabase, sqlite::{SqliteConnectOptions, SqlitePoolOptions}, Row, Sqlite, SqlitePool};
-use std::path::PathBuf;
-use tauri::{AppHandle, Manager};
+use std::path::Path;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -29,10 +28,13 @@ pub struct Database {
 }
 
 impl Database {
-    /// Initialize database connection and run migrations
-    pub async fn new(app_handle: &AppHandle) -> DbResult<Self> {
-        let db_path = Self::db_path(app_handle)?;
-        
+    /// Initialize database connection and run migrations.
+    ///
+    /// `data_dir` is the application's per-user data directory; the adapter
+    /// supplies it (Tauri's `app_data_dir()`, Slint's data-dir resolver).
+    pub async fn open(data_dir: &Path) -> DbResult<Self> {
+        let db_path = data_dir.join("lumen.db");
+
         // Ensure parent directory exists
         if let Some(parent) = db_path.parent() {
             tokio::fs::create_dir_all(parent).await
@@ -62,16 +64,6 @@ impl Database {
         Self::run_migrations(&pool).await?;
         
         Ok(Self { pool })
-    }
-    
-    /// Get database file path in app data directory
-    fn db_path(app_handle: &AppHandle) -> DbResult<PathBuf> {
-        let app_dir = app_handle
-            .path()
-            .app_data_dir()
-            .map_err(|e| DbError::Path(e.to_string()))?;
-        
-        Ok(app_dir.join("lumen.db"))
     }
     
     /// Run database migrations
@@ -358,61 +350,6 @@ pub struct SearchHistoryEntry {
 pub struct Setting {
     pub key: String,
     pub value: String,
-}
-
-// Tauri commands
-#[tauri::command]
-pub async fn db_get_downloads(app: tauri::AppHandle) -> Result<Vec<DownloadTask>, String> {
-    let db = get_db(&app).await?;
-    db.get_all_download_tasks().await.map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub async fn db_get_search_history(app: tauri::AppHandle, limit: Option<i64>) -> Result<Vec<SearchHistoryEntry>, String> {
-    let db = get_db(&app).await?;
-    db.get_search_history(limit.unwrap_or(50)).await.map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub async fn db_clear_search_history(app: tauri::AppHandle) -> Result<(), String> {
-    let db = get_db(&app).await?;
-    db.clear_search_history().await.map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub async fn db_get_setting(app: tauri::AppHandle, key: String) -> Result<Option<String>, String> {
-    let db = get_db(&app).await?;
-    db.get_setting(&key).await.map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub async fn db_set_setting(app: tauri::AppHandle, key: String, value: String) -> Result<(), String> {
-    let db = get_db(&app).await?;
-    db.set_setting(&key, &value).await.map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub async fn db_get_all_settings(app: tauri::AppHandle) -> Result<std::collections::HashMap<String, String>, String> {
-    let db = get_db(&app).await?;
-    let settings = db.get_all_settings().await.map_err(|e| e.to_string())?;
-    Ok(settings.into_iter().map(|s| (s.key, s.value)).collect())
-}
-
-#[tauri::command]
-pub async fn read_file(_app: tauri::AppHandle, path: String) -> Result<String, String> {
-    tokio::fs::read_to_string(&path).await.map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub async fn write_file(_app: tauri::AppHandle, path: String, content: String) -> Result<(), String> {
-    tokio::fs::write(&path, content).await.map_err(|e| e.to_string())
-}
-
-// Helper to get database from app state
-async fn get_db(app: &tauri::AppHandle) -> DbResult<Database> {
-    app.try_state::<Database>()
-        .ok_or(DbError::Path("Database not initialized".into()))
-        .map(|state| state.inner().clone())
 }
 
 // ===== Antivirus Cache =====

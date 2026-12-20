@@ -8,6 +8,14 @@
 - Версія `0.1.6` випущена: GitHub Release `v0.1.6` опубліковано 2026-12-16;
   2026-12-20 активи **перезаписано виправленою збіркою** (hotfix, див. нижче).
 - Гілка `main` запушена в `origin`.
+- **Етап 1 завершено (2026-12-20):** бекенд винесено в
+  `crates/lumen-core` без залежності від Tauri (пошук, резолвер, HTTP-
+  завантаження, торенти, SQLite-міграції, драйвери, антивірус, оновлення,
+  інвентар). `src-tauri` — тонкий адаптер: команди делегують у `Core`,
+  події йдуть через `EventSink` (`download-progress`, `download-removed`,
+  `torrent-progress`, `driver-install-status/log`), шляхи даних передає
+  адаптер. Тести: `lumen-core` 89 passed (20 ignored), `src-tauri`
+  2 passed; React-команди мають ті самі імена й аргументи.
 - Тег `v0.1.6` пересунуто (force) на коміт
   `27d87f595a1e4ab460927c915462cc8f08f63083` — hotfix-коміт
   (`6046b23` фікс `custom-protocol` + `27d87f5` зірка логотипу 28px).
@@ -90,7 +98,7 @@
    Репозиторій **не відкривати** без окремого рішення власника.
 2. **Встановлення драйверів на Windows не реалізовано** (UAC, `expand`,
    `pnputil /add-driver /install`). Потрібен окремий ADR (наступний вільний
-   номер — `ADR-015`) і реалізація.
+   номер — `ADR-016`) і реалізація.
 3. **Автоочищення артефактів у workflow не спрацювало в релізному запуску.**
    Крок `Delete workflow artifacts` завершився без помилок, але 3 артефакти
    залишилися; їх видалено вручну через GitHub API. Потрібно перевірити крок
@@ -110,7 +118,9 @@
    позначено `SUPERSEDED`. Етапи 0–8 — у `docs/ROADMAP.md` (розділ «Нативний
    GUI-перепис»), інша розробка на паузі. Етап 0: Linux/Wayland spike уже
    працює (`spike/slint-ui/`, див. його README) — лишилося перевірити X11,
-   Windows та IME, після чого переходити до Етапу 1 (виділення `lumen-core`).
+   Windows та IME. Етап 1 завершено (`crates/lumen-core`, тонкий
+   `src-tauri`-адаптер). Наступний — Етап 2: каркас застосунку Slint
+   (вікно, навігація, тема, i18n, рух) на базі `lumen-core`.
 2. Виправити автоочищення артефактів у `.github/workflows/build.yml` (у
    запуску 50633395798 крок відпрацював і артефактів `0`, але варто
    перевіряти на кожному релізі).
@@ -144,6 +154,7 @@
   це очікувано.
 - Локальні тести:
   ```bash
+  (cd crates/lumen-core && cargo test --lib)
   (cd src-tauri && cargo test --lib)
   npm run build
   # автономний бінарник ОБОВ'ЯЗКОВО з фічею custom-protocol, інакше вантажить
@@ -151,5 +162,5 @@
   cargo build --release --features custom-protocol --manifest-path src-tauri/Cargo.toml
   python3 scripts/generate-latest-json.py   # лише з VERSION/RELEASE_TAG/REPOSITORY/ARTIFACTS_DIR
   ```
-- `src-tauri/src/search/driver.rs`: Windows-модуль `catalog` має бути
+- `crates/lumen-core/src/search/driver.rs`: Windows-модуль `catalog` має бути
   `pub(super)`, інакше Windows-тест не компілюється.

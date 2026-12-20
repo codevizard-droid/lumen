@@ -15,32 +15,15 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+lumen-core = { path = "../crates/lumen-core" }
 tauri = { version = "2.13", features = [] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-updater = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["full"] }
-reqwest = { version = "0.12", features = ["json", "stream", "rustls-tls"] }
-futures-util = "0.3"
-strsim = "0.11"
-uuid = { version = "1", features = ["v4"] }
-urlencoding = "2"
-scraper = "0.24"
-regex = "1"
-thiserror = "2"
-async-trait = "0.1"
-dirs = "6"
-sanitize-filename = "0.6"
-sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "sqlite", "chrono", "migrate"] }
-chrono = { version = "0.4", features = ["serde"] }
+tokio = { version = "1", features = ["fs"] }
 tracing = "0.1"
-librqbit = { version = "9.1", features = ["default-tls", "http-api-client"] }
-sha2 = "0.10"
-hex = "0.4"
-quick-xml = "0.42"
-flate2 = "1"
 
 [features]
 # Production builds embed the frontend (dist/) and serve it through Tauri's
@@ -49,14 +32,6 @@ flate2 = "1"
 # `tauri build` enables it automatically; a bare `cargo build --release` must
 # pass `--features custom-protocol`.
 custom-protocol = ["tauri/custom-protocol"]
-
-[target.'cfg(target_os = "windows")'.dependencies]
-# Only what antivirus.rs uses: COM (CoCreateInstance/CoInitializeEx) and
-# IAttachmentExecute from the Shell module. PCWSTR comes from windows::core.
-windows = { version = "0.60", features = [
-    "Win32_System_Com",
-    "Win32_UI_Shell",
-] }
 
 [profile.release]
 codegen-units = 1

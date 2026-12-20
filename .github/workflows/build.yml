@@ -53,6 +53,10 @@ jobs:
         working-directory: src-tauri
         run: cargo test --lib
 
+      - name: Run lumen-core unit tests (no Tauri)
+        working-directory: crates/lumen-core
+        run: cargo test --lib
+
       # Tauri patches the release binary in place with the bundle type marker
       # before bundling the AppImage. Keep an unpatched copy first: it is the
       # standalone payload for the tar.gz and the linux-x86_64 updater target.
@@ -143,6 +147,10 @@ jobs:
 
       - name: Run Rust unit tests
         working-directory: src-tauri
+        run: cargo test --lib
+
+      - name: Run lumen-core unit tests (no Tauri)
+        working-directory: crates/lumen-core
         run: cargo test --lib
 
       - name: Build bundles

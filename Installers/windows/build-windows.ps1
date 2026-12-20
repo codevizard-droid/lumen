@@ -95,6 +95,15 @@ try {
     finally {
         Pop-Location
     }
+    Write-Step 'Running lumen-core unit tests'
+    Push-Location (Join-Path $repoRoot 'crates/lumen-core')
+    try {
+        cargo test --lib
+        if ($LASTEXITCODE -ne 0) { throw "lumen-core cargo test failed with exit code $LASTEXITCODE" }
+    }
+    finally {
+        Pop-Location
+    }
 
     $bundles = 'nsis'
     Write-Step "Building bundles: $bundles"

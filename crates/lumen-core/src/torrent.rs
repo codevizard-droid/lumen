@@ -1,4 +1,5 @@
 use crate::db::Database;
+use crate::events::EventSink;
 use crate::models::{TorrentFile, TorrentTask};
 use librqbit::{
     AddTorrent, AddTorrentOptions, Api, ManagedTorrent, Magnet, Session, SessionOptions,
@@ -9,7 +10,6 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Emitter};
 use tokio::sync::RwLock;
 use tokio::time::interval;
 use tracing::{error, info, warn};
@@ -20,7 +20,7 @@ pub struct TorrentManager {
     session: Arc<Session>,
     api: Api,
     db: Database,
-    app: AppHandle,
+    events: Arc<dyn EventSink>,
     tasks: Arc<RwLock<HashMap<String, TorrentTaskState>>>,
 }
 
@@ -31,7 +31,7 @@ struct TorrentTaskState {
 }
 
 impl TorrentManager {
-    pub async fn new(db: Database, app: AppHandle) -> Result<Arc<Self>, String> {
+    pub async fn new(db: Database, events: Arc<dyn EventSink>) -> Result<Arc<Self>, String> {
         let download_dir = dirs::download_dir()
             .unwrap_or_else(|| dirs::home_dir().unwrap())
             .join("Lumen");
@@ -48,7 +48,7 @@ impl TorrentManager {
             session,
             api,
             db,
-            app,
+            events,
             tasks,
         });
 
@@ -176,7 +176,7 @@ impl TorrentManager {
                     error!("Failed to save torrent task {}: {}", task_id, e);
                 }
 
-                let _ = self.app.emit("torrent-progress", &updated_task);
+                self.events.torrent_progress(&updated_task);
 
                 if completed_now {
                     self.trigger_av_scan(updated_task).await;
@@ -274,7 +274,7 @@ impl TorrentManager {
             }
         }
         let _ = self.db.save_torrent_task(&updated).await;
-        let _ = self.app.emit("torrent-progress", &updated);
+        self.events.torrent_progress(&updated);
     }
 
     pub async fn start_torrent(&self, magnet_url: String, save_dir: String) -> Result<String, String> {
@@ -599,12 +599,12 @@ pub struct PeerDetail {
     pub flags: String,
 }
 
-// Tauri commands
-#[tauri::command]
+/// Start a torrent in `save_dir`, or in the OS Downloads folder root when
+/// `save_dir` is omitted (preserves the v0.1.6 command behaviour).
 pub async fn torrent_start(
+    manager: &TorrentManager,
     magnet_url: String,
     save_dir: Option<String>,
-    manager: tauri::State<'_, Arc<TorrentManager>>,
 ) -> Result<String, String> {
     let save_dir = save_dir.unwrap_or_else(|| {
         dirs::download_dir()
@@ -615,60 +615,12 @@ pub async fn torrent_start(
     manager.start_torrent(magnet_url, save_dir).await
 }
 
-#[tauri::command]
-pub async fn torrent_pause(
-    task_id: String,
-    manager: tauri::State<'_, Arc<TorrentManager>>,
-) -> Result<(), String> {
-    manager.pause_torrent(&task_id).await
-}
-
-#[tauri::command]
-pub async fn torrent_resume(
-    task_id: String,
-    manager: tauri::State<'_, Arc<TorrentManager>>,
-) -> Result<(), String> {
-    manager.resume_torrent(&task_id).await
-}
-
-#[tauri::command]
-pub async fn torrent_cancel(
-    task_id: String,
-    delete_files: Option<bool>,
-    manager: tauri::State<'_, Arc<TorrentManager>>,
-) -> Result<(), String> {
-    manager
-        .cancel_torrent(&task_id, delete_files.unwrap_or(false))
-        .await
-}
-
-#[tauri::command]
-pub async fn torrent_set_priority(
-    task_id: String,
-    file_index: usize,
-    priority: u8,
-    manager: tauri::State<'_, Arc<TorrentManager>>,
-) -> Result<(), String> {
-    manager
-        .set_file_priority(&task_id, file_index, priority)
-        .await
-}
-
-#[tauri::command]
-pub async fn torrent_details(
-    task_id: String,
-    manager: tauri::State<'_, Arc<TorrentManager>>,
-) -> Result<TorrentDetails, String> {
-    manager.get_torrent_details(&task_id).await
-}
-
-#[tauri::command]
-pub async fn get_torrents(
-    manager: tauri::State<'_, Arc<TorrentManager>>,
-) -> Result<Vec<TorrentTask>, String> {
-    manager
-        .db
-        .get_all_torrent_tasks()
-        .await
-        .map_err(|e| e.to_string())
+impl TorrentManager {
+    /// All persisted torrent tasks, newest first (the `get_torrents` command).
+    pub async fn get_all_torrents(&self) -> Result<Vec<TorrentTask>, String> {
+        self.db
+            .get_all_torrent_tasks()
+            .await
+            .map_err(|e| e.to_string())
+    }
 }

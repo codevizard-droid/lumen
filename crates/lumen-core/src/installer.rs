@@ -233,8 +233,9 @@ fn unsupported_platform() -> String {
 mod runtime {
     use super::*;
     use std::process::{ExitStatus, Stdio};
+    use std::sync::Arc;
     use std::sync::atomic::Ordering;
-    use tauri::{AppHandle, Emitter};
+    use crate::events::{DriverLogEvent, DriverStatusEvent, EventSink};
     use tokio::io::{AsyncBufReadExt, BufReader};
 
     struct InstallGuard;
@@ -252,38 +253,24 @@ mod runtime {
             .map_err(|_| "An installation is already running. Wait for it to finish.".to_string())
     }
 
-    #[derive(Clone, Serialize)]
-    struct StatusEvent {
-        hardware_id: String,
-        stage: String,
+    pub fn status(
+        events: &Arc<dyn EventSink>,
+        hardware_id: &str,
+        stage: &str,
         message: Option<String>,
+    ) {
+        events.driver_status(&DriverStatusEvent {
+            hardware_id: hardware_id.to_string(),
+            stage: stage.to_string(),
+            message,
+        });
     }
 
-    #[derive(Clone, Serialize)]
-    struct LogEvent {
-        hardware_id: String,
-        line: String,
-    }
-
-    pub fn status(app: &AppHandle, hardware_id: &str, stage: &str, message: Option<String>) {
-        let _ = app.emit(
-            "driver-install-status",
-            StatusEvent {
-                hardware_id: hardware_id.to_string(),
-                stage: stage.to_string(),
-                message,
-            },
-        );
-    }
-
-    fn log_line(app: &AppHandle, hardware_id: &str, line: &str) {
-        let _ = app.emit(
-            "driver-install-log",
-            LogEvent {
-                hardware_id: hardware_id.to_string(),
-                line: line.to_string(),
-            },
-        );
+    fn log_line(events: &Arc<dyn EventSink>, hardware_id: &str, line: &str) {
+        events.driver_log(&DriverLogEvent {
+            hardware_id: hardware_id.to_string(),
+            line: line.to_string(),
+        });
     }
 
     /// A completed download of the same package, or a file an earlier session
@@ -314,7 +301,6 @@ mod runtime {
 
     /// Reuse a completed download or fetch the package, then return its path.
     async fn ensure_downloaded(
-        app: &AppHandle,
         manager: &DownloadManager,
         hardware_id: &str,
         url: &str,
@@ -324,7 +310,6 @@ mod runtime {
         }
 
         let task = downloader::start_download_inner(
-            app.clone(),
             manager,
             url.to_string(),
             package_file_name(url)?,
@@ -386,7 +371,7 @@ mod runtime {
 
     /// Run the fixed argv and stream both output channels to the UI.
     async fn run_spec(
-        app: &AppHandle,
+        events: &Arc<dyn EventSink>,
         hardware_id: &str,
         spec: &CommandSpec,
     ) -> Result<Ran, String> {
@@ -407,16 +392,16 @@ mod runtime {
             .take()
             .ok_or("Could not read the installer errors.")?;
 
-        let out_app = app.clone();
+        let out_events = events.clone();
         let out_id = hardware_id.to_string();
         let out_task = tokio::spawn(async move {
             let mut lines = BufReader::new(stdout).lines();
             while let Ok(Some(line)) = lines.next_line().await {
-                log_line(&out_app, &out_id, &line);
+                log_line(&out_events, &out_id, &line);
             }
         });
 
-        let err_app = app.clone();
+        let err_events = events.clone();
         let err_id = hardware_id.to_string();
         let err_task = tokio::spawn(async move {
             let mut lines = BufReader::new(stderr).lines();
@@ -424,7 +409,7 @@ mod runtime {
             while let Ok(Some(line)) = lines.next_line().await {
                 collected.push_str(&line);
                 collected.push('\n');
-                log_line(&err_app, &err_id, &line);
+                log_line(&err_events, &err_id, &line);
             }
             collected
         });
@@ -516,7 +501,7 @@ mod runtime {
     }
 
     async fn open_terminal(
-        app: &AppHandle,
+        events: &Arc<dyn EventSink>,
         hardware_id: &str,
         spec: &CommandSpec,
     ) -> Result<Option<i32>, String> {
@@ -527,7 +512,7 @@ mod runtime {
         };
 
         status(
-            app,
+            events,
             hardware_id,
             "terminal",
             Some(format!("Waiting for the terminal: {}", spec.display())),
@@ -644,12 +629,12 @@ mod runtime {
     }
 
     pub async fn install(
-        app: AppHandle,
         manager: &DownloadManager,
         hardware_id: &str,
         expected_url: &str,
     ) -> Result<InstallOutcome, String> {
         let _guard = begin_install()?;
+        let events = manager.events().clone();
         let family = crate::device::detect_family();
         if family == DistroFamily::Other {
             return Err(
@@ -660,7 +645,7 @@ mod runtime {
         }
 
         // Resolve again, so a stale confirmation cannot install an old package.
-        status(&app, hardware_id, "resolving", None);
+        status(&events, hardware_id, "resolving", None);
         let client = driver::client();
         let drivers = driver::search(&client, hardware_id).await?;
         let driver = drivers
@@ -680,8 +665,8 @@ mod runtime {
             );
         }
 
-        status(&app, hardware_id, "downloading", None);
-        let path = ensure_downloaded(&app, manager, hardware_id, &url).await?;
+        status(&events, hardware_id, "downloading", None);
+        let path = ensure_downloaded(manager, hardware_id, &url).await?;
         let root = downloader::default_download_dir_path();
         let path = validated_package(&root, &path, &url)?;
 
@@ -691,8 +676,8 @@ mod runtime {
             sudo_spec(family, &path).ok_or("There is no install command for this distribution.")?;
 
         if polkit_agent_running() {
-            status(&app, hardware_id, "installing", Some(pkexec.display()));
-            match run_spec(&app, hardware_id, &pkexec).await {
+            status(&events, hardware_id, "installing", Some(pkexec.display()));
+            match run_spec(&events, hardware_id, &pkexec).await {
                 Ok(ran) => {
                     if ran.status.success() {
                         return Ok(installed(false));
@@ -707,13 +692,13 @@ mod runtime {
                 }
                 Err(error) => {
                     // `pkexec` is missing or unusable; the terminal is the fallback.
-                    log_line(&app, hardware_id, &format!("pkexec could not run: {error}"));
+                    log_line(&events, hardware_id, &format!("pkexec could not run: {error}"));
                 }
             }
         }
 
-        status(&app, hardware_id, "terminal", Some(sudo.display()));
-        match open_terminal(&app, hardware_id, &sudo).await? {
+        status(&events, hardware_id, "terminal", Some(sudo.display()));
+        match open_terminal(&events, hardware_id, &sudo).await? {
             Some(0) => Ok(installed(true)),
             Some(code) => Ok(InstallOutcome {
                 status: "failed".into(),
@@ -739,12 +724,11 @@ pub async fn prepare(manager: &DownloadManager, hardware_id: &str) -> Result<Ins
 
 #[cfg(target_os = "linux")]
 pub async fn install(
-    app: tauri::AppHandle,
     manager: &DownloadManager,
     hardware_id: &str,
     expected_url: &str,
 ) -> Result<InstallOutcome, String> {
-    runtime::install(app, manager, hardware_id, expected_url).await
+    runtime::install(manager, hardware_id, expected_url).await
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -757,7 +741,6 @@ pub async fn prepare(
 
 #[cfg(not(target_os = "linux"))]
 pub async fn install(
-    _app: tauri::AppHandle,
     _manager: &DownloadManager,
     _hardware_id: &str,
     _expected_url: &str,

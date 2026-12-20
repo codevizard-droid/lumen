@@ -1,0 +1,44 @@
+[package]
+name = "lumen-core"
+version = "0.1.6"
+description = "Lumen backend core: search, resolver, downloads, torrents, drivers, persistence, updates"
+authors = ["codevizard-droid"]
+edition = "2024"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/codevizard-droid/lumen"
+
+[lib]
+name = "lumen_core"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", features = ["json", "stream", "rustls-tls"] }
+futures-util = "0.3"
+strsim = "0.11"
+uuid = { version = "1", features = ["v4"] }
+urlencoding = "2"
+scraper = "0.24"
+regex = "1"
+thiserror = "2"
+async-trait = "0.1"
+dirs = "6"
+sanitize-filename = "0.6"
+sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "sqlite", "chrono", "migrate"] }
+chrono = { version = "0.4", features = ["serde"] }
+tracing = "0.1"
+librqbit = { version = "9.1", features = ["default-tls", "http-api-client"] }
+sha2 = "0.10"
+hex = "0.4"
+quick-xml = "0.42"
+flate2 = "1"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+# Only what antivirus.rs uses: COM (CoCreateInstance/CoInitializeEx) and
+# IAttachmentExecute from the Shell module. PCWSTR comes from windows::core.
+windows = { version = "0.60", features = [
+    "Win32_System_Com",
+    "Win32_UI_Shell",
+] }

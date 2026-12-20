@@ -15,13 +15,14 @@
 //! list survives a restart, and active tasks are restored from the database.
 
 use crate::antivirus::AntivirusScanner;
+use crate::db::Database;
+use crate::events::{EventSink, NoopEvents};
 use crate::models::{DownloadTask, ResolvedArtifact};
 use futures_util::StreamExt;
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
-use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::{Mutex, Semaphore};
 
@@ -41,17 +42,35 @@ pub struct DownloadManager {
     pub handles: Arc<Mutex<HashMap<String, tokio::task::JoinHandle<()>>>>,
     pub queue: Arc<Mutex<VecDeque<String>>>, // task IDs in order
     pub semaphore: Arc<Mutex<Arc<Semaphore>>>, // dynamically changeable concurrency limit
+    db: Option<Database>,
+    events: Arc<dyn EventSink>,
 }
 
 impl DownloadManager {
+    /// Headless manager without persistence or event delivery (tests).
     pub fn new() -> Self {
+        Self::with_backend(None, Arc::new(NoopEvents))
+    }
+
+    /// Manager wired to SQLite persistence and an adapter's event sink.
+    pub fn with_backend(db: Option<Database>, events: Arc<dyn EventSink>) -> Self {
         Self {
             tasks: Arc::new(Mutex::new(HashMap::new())),
             controls: Arc::new(Mutex::new(HashMap::new())),
             handles: Arc::new(Mutex::new(HashMap::new())),
             queue: Arc::new(Mutex::new(VecDeque::new())),
             semaphore: Arc::new(Mutex::new(Arc::new(Semaphore::new(3)))), // default 3 concurrent
+            db,
+            events,
         }
+    }
+
+    pub fn db(&self) -> Option<&Database> {
+        self.db.as_ref()
+    }
+
+    pub fn events(&self) -> &Arc<dyn EventSink> {
+        &self.events
     }
 
     pub async fn set_concurrency(&self, limit: usize) {
@@ -130,7 +149,6 @@ fn http_client() -> reqwest::Client {
 /// Emit a task update. Progress writes are ignored once the task left the
 /// `downloading` state, so a late chunk cannot resurrect a paused task.
 async fn report(
-    app: &AppHandle,
     manager: &DownloadManager,
     id: &str,
     only_while_downloading: bool,
@@ -140,13 +158,12 @@ async fn report(
         if only_while_downloading && task.status != "downloading" {
             return;
         }
-        let _ = app.emit("download-progress", task.clone());
+        manager.events.download_progress(task);
     }
 }
 
 /// Replace the task's status (and optional error/path), emit it, and persist it.
 async fn set_status(
-    app: &AppHandle,
     manager: &DownloadManager,
     id: &str,
     status: &str,
@@ -173,9 +190,9 @@ async fn set_status(
         task.clone()
     };
 
-    let _ = app.emit("download-progress", snapshot.clone());
+    manager.events.download_progress(&snapshot);
 
-    if let Some(db) = app.try_state::<crate::db::Database>() {
+    if let Some(db) = manager.db() {
         match status {
             "completed" => {
                 let _ = db
@@ -215,7 +232,6 @@ async fn set_status(
 
 /// Update byte counters while the task is downloading.
 async fn progress(
-    app: &AppHandle,
     manager: &DownloadManager,
     id: &str,
     downloaded: u64,
@@ -243,8 +259,8 @@ async fn progress(
         task.clone()
     };
 
-    let _ = app.emit("download-progress", snapshot.clone());
-    if let Some(db) = app.try_state::<crate::db::Database>() {
+    manager.events.download_progress(&snapshot);
+    if let Some(db) = manager.db() {
         let _ = db
             .update_task_progress(
                 id,
@@ -269,7 +285,6 @@ async fn control_of(manager: &DownloadManager, id: &str) -> Option<Arc<AtomicU8>
 /// the transfer to stop; other errors are transient and retried by
 /// [`download_with_retry`].
 async fn download_file(
-    app: &AppHandle,
     manager: &DownloadManager,
     id: &str,
     url: &str,
@@ -280,11 +295,11 @@ async fn download_file(
     match control.load(Ordering::Relaxed) {
         CANCEL => {
             let _ = tokio::fs::remove_file(&part).await;
-            set_status(app, manager, id, "cancelled", None, None).await;
+            set_status(manager, id, "cancelled", None, None).await;
             return Err("cancelled".into());
         }
         PAUSE => {
-            set_status(app, manager, id, "paused", None, None).await;
+            set_status(manager, id, "paused", None, None).await;
             return Err("paused".into());
         }
         _ => {}
@@ -312,16 +327,16 @@ async fn download_file(
         match control.load(Ordering::Relaxed) {
             CANCEL => {
                 let _ = tokio::fs::remove_file(&part).await;
-                set_status(app, manager, id, "cancelled", None, None).await;
+                set_status(manager, id, "cancelled", None, None).await;
                 return Err("cancelled".into());
             }
             PAUSE => {
-                set_status(app, manager, id, "paused", None, None).await;
+                set_status(manager, id, "paused", None, None).await;
                 return Err("paused".into());
             }
             _ => {}
         }
-        finish(app, manager, id, &part, final_path.to_path_buf()).await?;
+        finish(manager, id, &part, final_path.to_path_buf()).await?;
         return Ok(());
     }
 
@@ -364,14 +379,14 @@ async fn download_file(
             CANCEL => {
                 drop(file);
                 let _ = tokio::fs::remove_file(&part).await;
-                set_status(app, manager, id, "cancelled", None, None).await;
+                set_status(manager, id, "cancelled", None, None).await;
                 return Err("cancelled".into());
             }
             PAUSE => {
                 let _ = file.flush().await;
                 drop(file);
                 // The command already set "paused"; keep the `.part` for resume.
-                set_status(app, manager, id, "paused", None, None).await;
+                set_status(manager, id, "paused", None, None).await;
                 return Err("paused".into());
             }
             _ => {}
@@ -394,7 +409,7 @@ async fn download_file(
                     } else {
                         0.0
                     };
-                    progress(app, manager, id, downloaded, total, speed).await;
+                    progress(manager, id, downloaded, total, speed).await;
                     last_update = std::time::Instant::now();
                     last_bytes = downloaded;
                 }
@@ -412,23 +427,22 @@ async fn download_file(
     match control.load(Ordering::Relaxed) {
         CANCEL => {
             let _ = tokio::fs::remove_file(&part).await;
-            set_status(app, manager, id, "cancelled", None, None).await;
+            set_status(manager, id, "cancelled", None, None).await;
             return Err("cancelled".into());
         }
         PAUSE => {
-            set_status(app, manager, id, "paused", None, None).await;
+            set_status(manager, id, "paused", None, None).await;
             return Err("paused".into());
         }
         _ => {}
     }
 
-    finish(app, manager, id, &part, final_path.to_path_buf()).await
+    finish(manager, id, &part, final_path.to_path_buf()).await
 }
 
 /// Move the completed `.part` to its final name (collision-safe) and mark the
 /// task completed.
 async fn finish(
-    app: &AppHandle,
     manager: &DownloadManager,
     id: &str,
     part: &Path,
@@ -452,11 +466,11 @@ async fn finish(
         return Err(format!("Failed to finalize file: {error}"));
     }
 
-    set_status(app, manager, id, "completed", None, Some(target.clone())).await;
+    set_status(manager, id, "completed", None, Some(target.clone())).await;
 
     // Trigger AV scan in background.
-    if let Some(db) = app.try_state::<crate::db::Database>() {
-        let scanner = AntivirusScanner::new(db.inner().clone());
+    if let Some(db) = manager.db() {
+        let scanner = AntivirusScanner::new(db.clone());
         tokio::spawn(async move {
             let result = scanner.scan_file(&target).await;
             tracing::debug!("AV scan result for {}: {:?}", target.display(), result.result);
@@ -468,7 +482,6 @@ async fn finish(
 
 /// Run one transfer with the retry/backoff policy of the queue.
 async fn download_with_retry(
-    app: AppHandle,
     manager: DownloadManager,
     id: String,
     url: String,
@@ -497,7 +510,7 @@ async fn download_with_retry(
         }
 
         let result =
-            download_file(&app, &manager, &id, &url, &final_path, &control).await;
+            download_file(&manager, &id, &url, &final_path, &control).await;
 
         match result {
             Ok(()) => break,
@@ -509,7 +522,6 @@ async fn download_with_retry(
                 retry_count += 1;
                 if retry_count > max_retries {
                     set_status(
-                        &app,
                         &manager,
                         &id,
                         "failed",
@@ -537,19 +549,18 @@ async fn download_with_retry(
 
     // Semaphore released here when _permit drops.
     // Process next in queue.
-    process_queue(app, manager);
+    process_queue(manager);
 }
 
-fn process_queue(app: AppHandle, manager: DownloadManager) {
+fn process_queue(manager: DownloadManager) {
     let mgr = manager.clone();
-    let app_clone = app.clone();
 
     tokio::spawn(async move {
-        process_queue_inner(app_clone, mgr).await;
+        process_queue_inner(mgr).await;
     });
 }
 
-async fn process_queue_inner(app: AppHandle, manager: DownloadManager) {
+async fn process_queue_inner(manager: DownloadManager) {
     loop {
         let next_id = {
             let mut queue = manager.queue.lock().await;
@@ -592,7 +603,7 @@ async fn process_queue_inner(app: AppHandle, manager: DownloadManager) {
             continue;
         }
 
-        if let Some(db) = app.try_state::<crate::db::Database>() {
+        if let Some(db) = manager.db() {
             let _ = db
                 .update_task_progress(
                     &id,
@@ -604,10 +615,9 @@ async fn process_queue_inner(app: AppHandle, manager: DownloadManager) {
                 )
                 .await;
         }
-        report(&app, &manager, &id, false).await;
+        report(&manager, &id, false).await;
 
         let worker = manager.clone();
-        let app_clone = app.clone();
         let id_clone = id.clone();
         let url_clone = url.clone();
         let path_clone = final_path.clone();
@@ -615,7 +625,6 @@ async fn process_queue_inner(app: AppHandle, manager: DownloadManager) {
 
         let handle = tokio::spawn(async move {
             download_with_retry(
-                app_clone,
                 worker,
                 id_clone,
                 url_clone,
@@ -630,7 +639,6 @@ async fn process_queue_inner(app: AppHandle, manager: DownloadManager) {
 
 /// Shared implementation for Tauri commands and the backend driver installer.
 async fn create_download(
-    app: AppHandle,
     manager: &DownloadManager,
     url: String,
     title: String,
@@ -715,11 +723,11 @@ async fn create_download(
     manager.queue.lock().await.push_back(id.clone());
 
     // Save to database.
-    if let Some(db) = app.try_state::<crate::db::Database>() {
+    if let Some(db) = manager.db() {
         let _ = db.save_download_task(&task).await;
     }
 
-    process_queue(app, manager.clone());
+    process_queue(manager.clone());
 
     Ok(task)
 }
@@ -727,7 +735,6 @@ async fn create_download(
 /// Start a download from the driver installer, where the artifact context is
 /// known to the backend (ADR-010).
 pub async fn start_download_inner(
-    app: AppHandle,
     manager: &DownloadManager,
     url: String,
     title: String,
@@ -735,7 +742,6 @@ pub async fn start_download_inner(
     driver_hardware_id: Option<String>,
 ) -> Result<DownloadTask, String> {
     create_download(
-        app,
         manager,
         url,
         title,
@@ -747,7 +753,7 @@ pub async fn start_download_inner(
 }
 
 /// Restore an active task loaded from SQLite on startup.
-pub async fn restore_task(app: &AppHandle, manager: &DownloadManager, task: DownloadTask) {
+pub async fn restore_task(manager: &DownloadManager, task: DownloadTask) {
     let id = task.id.clone();
     if manager.tasks.lock().await.contains_key(&id) {
         return;
@@ -767,7 +773,7 @@ pub async fn restore_task(app: &AppHandle, manager: &DownloadManager, task: Down
         Arc::new(AtomicU8::new(if paused { PAUSE } else { RUN })),
     );
 
-    if let Some(db) = app.try_state::<crate::db::Database>() {
+    if let Some(db) = manager.db() {
         let _ = db
             .update_task_progress(
                 &id,
@@ -781,28 +787,24 @@ pub async fn restore_task(app: &AppHandle, manager: &DownloadManager, task: Down
     }
 
     if paused {
-        let _ = app.emit("download-progress", restored);
+        manager.events.download_progress(&restored);
         return;
     }
 
     manager.queue.lock().await.push_back(id);
-    process_queue(app.clone(), manager.clone());
+    process_queue(manager.clone());
 }
 
-#[tauri::command]
 pub async fn start_download(
-    app: AppHandle,
-    manager: tauri::State<'_, DownloadManager>,
+    manager: &DownloadManager,
     url: String,
     title: String,
     save_dir: Option<String>,
     artifact: Option<ResolvedArtifact>,
     driver_hardware_id: Option<String>,
 ) -> Result<DownloadTask, String> {
-    let mgr = manager.inner().clone();
     create_download(
-        app,
-        &mgr,
+        manager,
         url,
         title,
         save_dir,
@@ -812,15 +814,9 @@ pub async fn start_download(
     .await
 }
 
-#[tauri::command]
-pub async fn pause_download(
-    app: AppHandle,
-    manager: tauri::State<'_, DownloadManager>,
-    id: String,
-) -> Result<(), String> {
-    let mgr = manager.inner().clone();
+pub async fn pause_download(manager: &DownloadManager, id: String) -> Result<(), String> {
     let status = {
-        let tasks = mgr.tasks.lock().await;
+        let tasks = manager.tasks.lock().await;
         tasks
             .get(&id)
             .map(|task| task.status.clone())
@@ -834,30 +830,25 @@ pub async fn pause_download(
         return Err(format!("A download that is {status} cannot be paused."));
     }
 
-    if let Some(control) = control_of(&mgr, &id).await {
+    if let Some(control) = control_of(manager, &id).await {
         control.store(PAUSE, Ordering::Relaxed);
     }
     if status == "queued" {
-        let mut queue = mgr.queue.lock().await;
+        let mut queue = manager.queue.lock().await;
         if let Some(pos) = queue.iter().position(|x| x == &id) {
             queue.remove(pos);
         }
     }
 
-    // Set the status now so the UI reacts even if the server stalls mid-chunk.
-    set_status(&app, &mgr, &id, "paused", None, None).await;
+    // Set the status now so the interface reacts even if the server stalls
+    // mid-chunk.
+    set_status(manager, &id, "paused", None, None).await;
     Ok(())
 }
 
-#[tauri::command]
-pub async fn resume_download(
-    app: AppHandle,
-    manager: tauri::State<'_, DownloadManager>,
-    id: String,
-) -> Result<(), String> {
-    let mgr = manager.inner().clone();
+pub async fn resume_download(manager: &DownloadManager, id: String) -> Result<(), String> {
     let (url, status, cancelled) = {
-        let tasks = mgr.tasks.lock().await;
+        let tasks = manager.tasks.lock().await;
         let task = tasks.get(&id).ok_or("Task not found")?;
         (
             task.url.clone(),
@@ -874,15 +865,15 @@ pub async fn resume_download(
     }
 
     // Wait for the previous transfer to stop before touching the `.part` file.
-    if let Some(previous) = mgr.handles.lock().await.remove(&id) {
+    if let Some(previous) = manager.handles.lock().await.remove(&id) {
         let _ = previous.await;
     }
 
     let control = Arc::new(AtomicU8::new(RUN));
-    mgr.controls.lock().await.insert(id.clone(), control.clone());
+    manager.controls.lock().await.insert(id.clone(), control.clone());
 
     let (path, downloaded, total, progress_value) = {
-        let mut tasks = mgr.tasks.lock().await;
+        let mut tasks = manager.tasks.lock().await;
         let task = tasks.get_mut(&id).ok_or("Task not found")?;
         task.status = "downloading".into();
         task.error = None;
@@ -900,7 +891,7 @@ pub async fn resume_download(
         )
     };
 
-    if let Some(db) = app.try_state::<crate::db::Database>() {
+    if let Some(db) = manager.db() {
         let _ = db
             .update_task_progress(
                 &id,
@@ -912,28 +903,21 @@ pub async fn resume_download(
             )
             .await;
     }
-    report(&app, &mgr, &id, false).await;
+    report(manager, &id, false).await;
 
-    let worker = mgr.clone();
-    let app_clone = app.clone();
+    let worker = manager.clone();
     let id_clone = id.clone();
     let handle = tokio::spawn(async move {
-        download_with_retry(app_clone, worker, id_clone, url, path, control).await;
+        download_with_retry(worker, id_clone, url, path, control).await;
     });
-    mgr.handles.lock().await.insert(id, handle);
+    manager.handles.lock().await.insert(id, handle);
 
     Ok(())
 }
 
-#[tauri::command]
-pub async fn cancel_download(
-    app: AppHandle,
-    manager: tauri::State<'_, DownloadManager>,
-    id: String,
-) -> Result<(), String> {
-    let mgr = manager.inner().clone();
+pub async fn cancel_download(manager: &DownloadManager, id: String) -> Result<(), String> {
     let status = {
-        let tasks = mgr.tasks.lock().await;
+        let tasks = manager.tasks.lock().await;
         tasks
             .get(&id)
             .map(|task| task.status.clone())
@@ -943,10 +927,11 @@ pub async fn cancel_download(
         return Err("A completed download cannot be cancelled.".into());
     }
 
-    if let Some(control) = control_of(&mgr, &id).await {
+    if let Some(control) = control_of(manager, &id).await {
         control.store(CANCEL, Ordering::Relaxed);
     } else {
-        mgr.controls
+        manager
+            .controls
             .lock()
             .await
             .insert(id.clone(), Arc::new(AtomicU8::new(CANCEL)));
@@ -954,7 +939,7 @@ pub async fn cancel_download(
 
     // Remove from queue if still queued.
     {
-        let mut queue = mgr.queue.lock().await;
+        let mut queue = manager.queue.lock().await;
         if let Some(pos) = queue.iter().position(|x| x == &id) {
             queue.remove(pos);
         }
@@ -962,20 +947,20 @@ pub async fn cancel_download(
 
     // A paused task has no running loop, and a stalled server may not reach the
     // next chunk for a long time, so stop the transfer here instead of waiting.
-    if let Some(handle) = mgr.handles.lock().await.remove(&id) {
+    if let Some(handle) = manager.handles.lock().await.remove(&id) {
         handle.abort();
         let _ = handle.await;
     }
 
     let path = {
-        let tasks = mgr.tasks.lock().await;
+        let tasks = manager.tasks.lock().await;
         tasks.get(&id).map(|task| PathBuf::from(&task.path))
     };
     if let Some(path) = path {
         let _ = tokio::fs::remove_file(part_path(&path)).await;
     }
 
-    set_status(&app, &mgr, &id, "cancelled", None, None).await;
+    set_status(manager, &id, "cancelled", None, None).await;
     Ok(())
 }
 
@@ -983,19 +968,12 @@ pub async fn cancel_download(
 ///
 /// A completed file is **not** deleted: it is the user's data, already in the
 /// Downloads folder. Removing the row only forgets the task.
-#[tauri::command]
-pub async fn delete_download(
-    app: AppHandle,
-    manager: tauri::State<'_, DownloadManager>,
-    id: String,
-) -> Result<(), String> {
-    let mgr = manager.inner().clone();
-
-    if let Some(control) = control_of(&mgr, &id).await {
+pub async fn delete_download(manager: &DownloadManager, id: String) -> Result<(), String> {
+    if let Some(control) = control_of(manager, &id).await {
         control.store(CANCEL, Ordering::Relaxed);
     }
     {
-        let mut queue = mgr.queue.lock().await;
+        let mut queue = manager.queue.lock().await;
         if let Some(pos) = queue.iter().position(|x| x == &id) {
             queue.remove(pos);
         }
@@ -1004,39 +982,33 @@ pub async fn delete_download(
     // Stop the transfer (if any) and wait until it has released the file.
     // Aborting drops the future, which closes the file handle, so removing the
     // `.part` below is safe on every platform.
-    if let Some(handle) = mgr.handles.lock().await.remove(&id) {
+    if let Some(handle) = manager.handles.lock().await.remove(&id) {
         handle.abort();
         let _ = handle.await;
     }
 
     let path = {
-        let mut tasks = mgr.tasks.lock().await;
+        let mut tasks = manager.tasks.lock().await;
         tasks.remove(&id).map(|task| PathBuf::from(task.path))
     };
-    mgr.controls.lock().await.remove(&id);
+    manager.controls.lock().await.remove(&id);
 
     if let Some(path) = path {
         let part = part_path(&path);
         let _ = tokio::fs::remove_file(&part).await;
     }
 
-    if let Some(db) = app.try_state::<crate::db::Database>() {
+    if let Some(db) = manager.db() {
         let _ = db.delete_download_task(&id).await;
     }
 
-    let _ = app.emit("download-removed", id);
+    manager.events.download_removed(&id);
     Ok(())
 }
 
-#[tauri::command]
-pub async fn retry_download(
-    app: AppHandle,
-    manager: tauri::State<'_, DownloadManager>,
-    id: String,
-) -> Result<(), String> {
-    let mgr = manager.inner().clone();
+pub async fn retry_download(manager: &DownloadManager, id: String) -> Result<(), String> {
     let (url, status) = {
-        let tasks = mgr.tasks.lock().await;
+        let tasks = manager.tasks.lock().await;
         let task = tasks.get(&id).ok_or("Task not found")?;
         (task.url.clone(), task.status.clone())
     };
@@ -1048,13 +1020,13 @@ pub async fn retry_download(
         return Err(format!("A download that is {status} cannot be retried."));
     }
 
-    if let Some(previous) = mgr.handles.lock().await.remove(&id) {
+    if let Some(previous) = manager.handles.lock().await.remove(&id) {
         let _ = previous.await;
     }
 
     // Start from scratch: throw away any partial bytes.
     let path = {
-        let tasks = mgr.tasks.lock().await;
+        let tasks = manager.tasks.lock().await;
         tasks.get(&id).map(|task| PathBuf::from(&task.path))
     };
     if let Some(path) = path {
@@ -1062,10 +1034,10 @@ pub async fn retry_download(
     }
 
     let control = Arc::new(AtomicU8::new(RUN));
-    mgr.controls.lock().await.insert(id.clone(), control);
+    manager.controls.lock().await.insert(id.clone(), control);
 
     {
-        let mut tasks = mgr.tasks.lock().await;
+        let mut tasks = manager.tasks.lock().await;
         if let Some(task) = tasks.get_mut(&id) {
             task.status = "queued".into();
             task.error = None;
@@ -1076,34 +1048,29 @@ pub async fn retry_download(
         }
     }
 
-    if let Some(db) = app.try_state::<crate::db::Database>() {
+    if let Some(db) = manager.db() {
         let _ = db
             .update_task_progress(&id, 0, 0, 0.0, "queued", 0.0)
             .await;
     }
 
-    mgr.queue.lock().await.push_back(id.clone());
-    process_queue(app, mgr);
+    manager.queue.lock().await.push_back(id.clone());
+    process_queue(manager.clone());
     Ok(())
 }
 
-#[tauri::command]
-pub async fn get_downloads(
-    manager: tauri::State<'_, DownloadManager>,
-) -> Result<Vec<DownloadTask>, String> {
+pub async fn get_downloads(manager: &DownloadManager) -> Result<Vec<DownloadTask>, String> {
     let tasks = manager.tasks.lock().await;
     let mut list: Vec<DownloadTask> = tasks.values().cloned().collect();
     list.sort_by(|a, b| b.created_at.cmp(&a.created_at));
     Ok(list)
 }
 
-#[tauri::command]
 pub fn default_download_dir() -> String {
     default_download_dir_path().to_string_lossy().to_string()
 }
 
-#[tauri::command]
-pub async fn set_download_dir(dir: String, app: tauri::AppHandle) -> Result<(), String> {
+pub async fn set_download_dir(db: &Database, dir: String) -> Result<(), String> {
     // Ensure the directory exists
     let path = PathBuf::from(&dir);
     tokio::fs::create_dir_all(&path)
@@ -1111,16 +1078,21 @@ pub async fn set_download_dir(dir: String, app: tauri::AppHandle) -> Result<(), 
         .map_err(|e| format!("Failed to create download directory: {}", e))?;
 
     // Store the user's preferred download directory
-    let db = app.state::<crate::db::Database>();
-    db.set_setting("download_dir", &dir).await.map_err(|e| e.to_string())
+    db.set_setting("download_dir", &dir)
+        .await
+        .map_err(|e| e.to_string())
 }
 
-#[tauri::command]
-pub async fn set_concurrency(limit: usize, manager: tauri::State<'_, DownloadManager>, app: tauri::AppHandle) -> Result<(), String> {
+pub async fn set_concurrency(
+    limit: usize,
+    manager: &DownloadManager,
+    db: &Database,
+) -> Result<(), String> {
     manager.set_concurrency(limit).await;
     // Also persist to settings
-    let db = app.state::<crate::db::Database>();
-    db.set_setting("concurrent_downloads", &limit.to_string()).await.map_err(|e| e.to_string())
+    db.set_setting("concurrent_downloads", &limit.to_string())
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

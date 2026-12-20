@@ -298,27 +298,3 @@ impl AntivirusScanner {
         }
     }
 }
-
-// Tauri commands
-#[tauri::command]
-pub async fn av_scan_file(
-    path: String,
-    db: tauri::State<'_, Database>,
-) -> Result<ScanResult, String> {
-    let scanner = AntivirusScanner::new(db.inner().clone());
-    let result = scanner.scan_file(Path::new(&path)).await;
-    Ok(result)
-}
-
-#[tauri::command]
-pub async fn av_get_cache_stats(
-    db: tauri::State<'_, Database>,
-) -> Result<serde_json::Value, String> {
-    let stats = db.get_av_cache_stats().await.map_err(|e| e.to_string())?;
-    Ok(stats)
-}
-
-#[tauri::command]
-pub async fn av_clear_cache(db: tauri::State<'_, Database>) -> Result<(), String> {
-    db.clear_av_cache().await.map_err(|e| e.to_string())
-}

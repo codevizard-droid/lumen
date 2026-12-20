@@ -126,7 +126,7 @@ Linux:
 
 ```bash
 npm ci
-(cd src-tauri && cargo test --lib)
+(cd src-tauri && cargo test --lib) && (cd crates/lumen-core && cargo test --lib)
 export TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.config/lumen/updater/lumen.key)"
 export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat ~/.config/lumen/updater/lumen.key.password)"
 
