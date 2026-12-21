@@ -7,6 +7,14 @@ Implemented in: v0.1.6 (`app_updater.rs`, `tauri.conf.json`, release workflow)
 Supersedes: —
 Superseded by: —
 
+> **Implementation note (v0.1.7, ADR-015):** the updater moved out of
+> `tauri-plugin-updater` into `crates/lumen-core/src/updater.rs` (same
+> `latest.json` schema, same Minisign public key, same trusted-comment
+> `version:` binding). Release artifacts are signed by `crates/lumen-sign`
+> using the same `TAURI_SIGNING_PRIVATE_KEY` / password secrets; the Tauri
+> `app_updater.rs` and `tauri.conf.json` no longer exist. The history below is
+> kept as the 0.1.6 record.
+
 ## Context
 
 Lumen ships as GitHub Releases assets: Linux standalone binary (`tar.gz` with

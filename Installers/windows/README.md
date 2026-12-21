@@ -1,7 +1,8 @@
 # Lumen — релізні інсталятори
 
-Tauri створює платформні інсталятори. Сторінка релізу публікує їх без зміни
-версії застосунку:
+Lumen 0.1.7 збирається як нативний Rust/Slint-застосунок. Node, Tauri,
+WebView2 і WebKitGTK не потрібні. Сторінка релізу публікує інсталятори без
+зміни версії застосунку:
 
 | Платформа | Файли | Примітки |
 | --- | --- | --- |
@@ -19,29 +20,31 @@ Windows або дозвольте це зробити GitHub Actions.
 ## Варіант A — GitHub Actions (рекомендовано)
 
 Додайте в **Settings → Secrets and variables → Actions** два секрети для
-підпису оновлень:
+підпису оновлень (ті самі, що використовувалися у 0.1.6):
 
 - `TAURI_SIGNING_PRIVATE_KEY` — вміст приватного ключа Minisign (файл
-  `lumen.key`; можна також передати шлях до нього на runner).
+  `lumen.key` у base64 або сирий вміст; можна також передати шлях до нього).
 - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` — пароль цього ключа.
 
-Публічний ключ уже прописаний у `src-tauri/tauri.conf.json`
-(`plugins.updater.pubkey`). Приватний ключ ніколи не комітиться: `.gitignore`
-виключає `*.key`, `*.key.pub` і `*.sec`.
+Публічний ключ уже прописаний у `crates/lumen-core/src/updater.rs`
+(`UPDATE_PUBKEY`). Приватний ключ ніколи не комітиться: `.gitignore` виключає
+`*.key`, `*.key.pub` і `*.sec`.
 
 Надішліть тег, і CI збере обидві платформи, підпише активи й опублікує
 `latest.json`:
 
 ```bash
-git tag -a v0.1.6 -m "Lumen 0.1.6"
-git push origin v0.1.6
+git tag -a v0.1.7 -m "Lumen 0.1.7"
+git push origin v0.1.7
 ```
 
 Робочий процес `.github/workflows/build.yml`:
 
-- збирає Linux standalone бінарник, `tar.gz`, AppImage та Windows NSIS `.exe`
-  (`--bundles nsis`; MSI не збирається);
-- підписує активи Minisign і завантажує `.sig` поруч із файлами;
+- запускає тести `lumen-core`, `lumen-app` і `lumen-sign` на Linux та Windows;
+- збирає Linux `tar.gz`, AppImage (`appimagetool`) і Windows NSIS `.exe`
+  (`makensis`);
+- підписує активи Minisign через `crates/lumen-sign` і завантажує `.sig`
+  поруч із файлами;
 - на тегах `v*` додає активи до GitHub Release;
 - генерує `latest.json` скриптом `scripts/generate-latest-json.py`,
   перевіряючи формат `.sig` і збіг версії в підписаному trusted comment;
@@ -55,10 +58,9 @@ git push origin v0.1.6
 > Endpoint автооновлення
 > `https://github.com/codevizard-droid/lumen/releases/latest/download/latest.json`
 > не використовує авторизацію. Якщо репозиторій приватний, GitHub повертає 404
-> для плагіна оновлень (перевірка під час запуску це тихо ігнорує, ручна
-> перевірка показує помилку). Для автооновлення зробіть репозиторій публічним
-> або опублікуйте `latest.json` та активи в публічному дзеркалі й змініть
-> endpoint у `tauri.conf.json` новим релізом. Детальніше —
+> (перевірка під час запуску це тихо ігнорує, ручна перевірка показує помилку).
+> Для автооновлення зробіть репозиторій публічним або опублікуйте `latest.json`
+> та активи в публічному дзеркалі й змініть endpoint новим релізом. Детальніше —
 > [`docs/adr/ADR-012-minisign-auto-update.md`](../../docs/adr/ADR-012-minisign-auto-update.md).
 
 Також можна запустити вручну: **Actions → Build installers → Run workflow**.
@@ -68,22 +70,21 @@ git push origin v0.1.6
 назвами:
 
 ```bash
-git tag -f -a v0.1.6 -m "Lumen 0.1.6"
-git push --force origin v0.1.6
+git tag -f -a v0.1.7 -m "Lumen 0.1.7"
+git push --force origin v0.1.7
 ```
 
 ## Варіант B — локальна збірка
 
-Передумови:
+Передумови для Windows:
 
 1. **Rust** — https://rustup.rs (`stable-x86_64-pc-windows-msvc`)
-2. **Node.js 20+** — https://nodejs.org
-3. **Microsoft C++ Build Tools** — компонент «Desktop development with C++»
-4. **WebView2** — є у Windows 10/11; інсталятор доставить його за потреби
-5. **Ключ підпису оновлень** — для повної збірки з `.sig` задайте
+2. **NSIS** — https://nsis.sourceforge.io (потрібен `makensis` у `PATH`,
+   наприклад `choco install nsis -y`)
+3. **Ключ підпису оновлень** — для повної збірки з `.sig` задайте
    `TAURI_SIGNING_PRIVATE_KEY` (вміст `lumen.key` або шлях до файлу) та
-   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Без ключа можна зробити локальну
-   непідписану збірку з `--no-sign` (файли `.sig` не створюються).
+   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Без ключа скрипт збере непідписану
+   збірку й попередить про відсутність `.sig`.
 
 ### Windows
 
@@ -96,13 +97,14 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\Installers\windows\build-release.ps1
 ```
 
-Скрипт запускає `npm ci`, тести Rust, збирає NSIS-пакет разом із підписом
-`.sig`, копіює поточну версію до `Installers\windows\` (видаляючи файли
-старіших версій) і записує `SHA256SUMS.txt`. `build-windows.ps1` збирає той
-самий пакет; якщо ключ не задано, він автоматично додає `--no-sign` і
-попереджає про відсутність `.sig`.
+Скрипт запускає тести Rust (`lumen-core`, `lumen-app`, `lumen-sign`), збирає
+`lumen.exe` (`cargo build --release --manifest-path crates/lumen-app/Cargo.toml`),
+пакує NSIS-інсталятор, підписує його Minisign і копіює поточну версію до
+`Installers\windows\` (видаляючи файли старіших версій) та записує
+`SHA256SUMS.txt`. `build-windows.ps1` збирає той самий пакет і друкує шляхи
+артефактів; `-SkipTests` пропускає тести.
 
-Результат (у `src-tauri\target\release\bundle\nsis\` і скопійовано в
+Результат (у `crates\lumen-app\target\release\nsis\` і скопійовано в
 `Installers\windows\`):
 
 ```
@@ -115,8 +117,6 @@ SHA256SUMS.txt
 
 ```powershell
 .\Installers\windows\build-windows.ps1
-# або напряму:
-npm run tauri build -- --bundles nsis --no-sign
 ```
 
 ### Linux
@@ -125,56 +125,41 @@ Linux-збірки потрібно робити на Linux (або через G
 Linux:
 
 ```bash
-npm ci
-(cd src-tauri && cargo test --lib) && (cd crates/lumen-core && cargo test --lib)
 export TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.config/lumen/updater/lumen.key)"
 export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat ~/.config/lumen/updater/lumen.key.password)"
 
-# 1. Автономний бінарник збирається ДО AppImage: tauri build патчить
-#    target/release/lumen маркером AppImage, а tar.gz має містити сирий бінарник.
-npm run build
-cargo build --release --features custom-protocol --manifest-path src-tauri/Cargo.toml
-rm -rf release appimage-out updater-out
-mkdir -p release appimage-out updater-out
-cp src-tauri/target/release/lumen updater-out/lumen-linux-x86_64
-version="$(node -p "require('./package.json').version")"
-./node_modules/.bin/tauri signer sign --app-version "$version" updater-out/lumen-linux-x86_64
-
-# 2. AppImage збирається окремо; Tauri сам створює .AppImage.sig.
-npm run tauri build -- --bundles appimage
-cp src-tauri/target/release/bundle/appimage/*.AppImage appimage-out/
-cp src-tauri/target/release/bundle/appimage/*.AppImage.sig appimage-out/
-
-# 3. tar.gz містить автономний бінарник (не AppImage) і скрипти.
-cp Installers/linux/README.txt Installers/linux/install.sh Installers/linux/uninstall.sh Installers/linux/lumen.svg release/
-cp updater-out/lumen-linux-x86_64 release/lumen
-chmod 755 release/lumen release/install.sh release/uninstall.sh
-tar -czf Lumen_v${version}_linux_x86_64.tar.gz -C release .
+# Потрібен appimagetool (завантажується з AppImage/appimagetool releases):
+APPIMAGETOOL=/path/to/appimagetool scripts/build-linux-release.sh
 ```
 
-Результат: `Lumen_v<версія>_linux_x86_64.tar.gz` з автономним бінарним файлом
-`lumen`, `install.sh`, `uninstall.sh`, іконкою та `README.txt`; AppImage і
-`lumen-linux-x86_64` з `.sig` публікуються окремими активами. CI виконує саме
-ці кроки й додає `latest.json`. Формати `.deb` і `.rpm` не плануються.
+Скрипт збирає `Lumen_v<версія>_linux_x86_64.tar.gz` з автономним бінарним
+файлом `lumen`, `install.sh`, `uninstall.sh`, іконкою та `README.txt`, а також
+AppImage і сирий `lumen-linux-x86_64` з `.sig`-підписами. Результат — у
+`dist-release/linux/`. CI виконує саме цей скрипт і додає `latest.json`. Формати
+`.deb` і `.rpm` не плануються.
 
 ## Автооновлення та підписи Minisign
 
-`src-tauri/tauri.conf.json` має `bundle.createUpdaterArtifacts: true` і
-`plugins.updater.requireSignedVersion: true`. Tauri CLI під час збірки підписує
-кожен інсталятор/AppImage ключем із `TAURI_SIGNING_PRIVATE_KEY` і створює
-`<файл>.sig`; у trusted comment підпису записується `version:<версія>`, яку
-плагін звіряє з версією в `latest.json`. Автономний `lumen-linux-x86_64`
-підписується окремо командою `tauri signer sign --app-version <версія>`.
+Підписи створює `crates/lumen-sign`:
+
+```bash
+cargo run --manifest-path crates/lumen-sign/Cargo.toml -- <версія> <файл>...
+```
+
+Інструмент приймає ключ із `TAURI_SIGNING_PRIVATE_KEY` (base64, сирий вміст
+або шлях) і пароль із `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, пише
+`<файл>.sig` як base64-кодований Minisign signature box із trusted comment
+`timestamp:…\tfile:…\tversion:<версія>`. Це сумісно з `.sig`-файлами 0.1.x і
+`latest.json`: застосунок перевіряє підпис, версію в trusted comment і
+перезапускається (на Linux замінює бінарник/AppImage, на Windows запускає
+NSIS `/S`, який замінює файли й сам запускає нову версію).
 
 CI формує `latest.json` із реальних `.sig` і публікує його разом з активами.
-Застосунок перевіряє оновлення під час запуску та в Налаштуваннях, показує
-прогрес, перевіряє підпис і перезапускається (на Windows запускається
-NSIS-інсталятор).
 
 ## Заміна наявного релізу
 
-1. Нічого не підвищуйте: залиште версію в `package.json`,
-   `src-tauri/tauri.conf.json` і `src-tauri/Cargo.toml` як є.
+1. Нічого не підвищуйте: залиште версію в `crates/lumen-app/Cargo.toml`,
+   `crates/lumen-core/Cargo.toml` і `crates/lumen-sign/Cargo.toml` як є.
 2. Зберіть скриптами вище або перезапустіть CI з тим самим тегом.
 3. Встановіть свіжий `.exe` (або перетворіть нову збірку на реліз) і
    перевірте зміни в застосунку.

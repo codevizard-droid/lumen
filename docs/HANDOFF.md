@@ -1,12 +1,14 @@
 # Lumen — передача справ наступному агенту
 
-Дата: 2026-12-20
+Дата: 2026-12-21
 Репозиторій: `codevizard-droid/lumen` (наразі **приватний**)
 
 ## Поточний стан
 
-- Версія `0.1.6` випущена: GitHub Release `v0.1.6` опубліковано 2026-12-16;
-  2026-12-20 активи **перезаписано виправленою збіркою** (hotfix, див. нижче).
+- Поточна версія — `0.1.7` (нативний Rust + Slint, Етап 8 завершено).
+  GitHub Release `v0.1.6` опубліковано 2026-12-16; 2026-12-20 активи
+  **перезаписано виправленою збіркою** (hotfix, див. нижче). `v0.1.7` ще не
+  теговано: тег створить CI-збірку й реліз.
 - Гілка `main` запушена в `origin`.
 - **Етап 1 завершено (2026-12-20):** бекенд винесено в
   `crates/lumen-core` без залежності від Tauri (пошук, резолвер, HTTP-
@@ -151,6 +153,38 @@
   `explorer /select,`) не збиралися й не тестувалися на Windows — перенесено
   на Етап 8 (CI/інсталятор). Порівняння Ctrl+Q тощо з реальною клавіатурою —
   ручна перевірка.
+- **Етап 8 завершено (2026-12-21):** пакування й перехід на нативний стек.
+  Додано `crates/lumen-sign` (Minisign-підпис активів, сумісний із
+  `tauri signer sign --app-version`: base64 `.sig` із trusted comment
+  `timestamp:…\tfile:…\tversion:…`; приймає `TAURI_SIGNING_PRIVATE_KEY` як
+  base64, сирий вміст або шлях, і `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`).
+  `scripts/build-linux-release.sh` збирає `Lumen_v0.1.7_linux_x86_64.tar.gz`
+  (бінарник + `install.sh`, `uninstall.sh`, `lumen.svg`, `README.txt`),
+  AppImage (`appimagetool`, AppDir з `AppRun`/`.desktop`/іконкою) і сирий
+  `lumen-linux-x86_64`, підписує їх тим самим ключем. Windows:
+  `Installers/windows/lumen.nsi` (NSIS, per-user install у
+  `%LOCALAPPDATA%\Programs\Lumen`, ярлики, HKCU Uninstall, silent `/S`
+  зупиняє процес, замінює файли й запускає нову версію),
+  `build-windows.ps1`/`build-release.ps1` переписані на
+  `cargo build --release` + `makensis` + `lumen-sign`. Workflow
+  `.github/workflows/build.yml` повністю без Node/Tauri/WebKit: Linux і
+  Windows job'и ставлять лише Rust/NSIS/`appimagetool`, ганяють тести
+  `lumen-core`/`lumen-app`/`lumen-sign`, збирають і підписують активи;
+  release job генерує `latest.json` і публікує реліз із нотатками 0.1.7.
+  Версію піднято до `0.1.7` у Cargo.toml, `ui/app.slint`, `install.sh`,
+  README/документації. Видалено `src/` (React), `src-tauri/` (Tauri),
+  `index.html`, `package*.json`, `tsconfig*.json`, `vite.config.ts`;
+  `docs/adr/ADR-001` уже `SUPERSEDED` (уточнено), ADR-015 позначено
+  реалізованим у 0.1.7, ADR-012 отримав примітку про нативний updater,
+  оновлено `docs/adr/INDEX.md`, `docs/ROADMAP.md`, README, `Installers/**`.
+  Локальна перевірка: `lumen-app` 17 passed, `lumen-core` 98 passed
+  (20 ignored), `lumen-sign` 2 passed; release-збірка, tar.gz + `install.sh`
+  (у тимчасовий HOME) і запуск AppImage перевірено; `ldd` без
+  WebKit/GTK/X11/Wayland/xkb. Підпис і генерація `latest.json` перевірені
+  на тестовому ключі Tauri (версія 0.1.7 у trusted comment для всіх 4
+  платформ). Windows-збірка/NSIS перевіряються CI на `windows-latest`
+  (локально немає mingw/Windows); реальне оновлення 0.1.6 → 0.1.7 можливе
+  після тегу `v0.1.7` і публічного доступу до релізів.
 - Тег `v0.1.6` пересунуто (force) на коміт
   `27d87f595a1e4ab460927c915462cc8f08f63083` — hotfix-коміт
   (`6046b23` фікс `custom-protocol` + `27d87f5` зірка логотипу 28px).
@@ -227,7 +261,7 @@
 1. **Автооновлення не працює, поки репозиторій приватний.**
    Endpoint `https://github.com/codevizard-droid/lumen/releases/latest/download/latest.json`
    віддає 404 без авторизації; токен у застосунок не вбудовано.
-   Перевірка під час запуску тихо ігнорує помилку (`App.tsx`), ручна перевірка
+   Перевірка під час запуску тихо ігнорує помилку (`crates/lumen-app`), ручна перевірка
    в Налаштуваннях показує `update.check_failed`. Після відкриття репозиторію
    (або зміни endpoint на публічне дзеркало новим релізом) код працює без змін.
    Репозиторій **не відкривати** без окремого рішення власника.
@@ -248,35 +282,17 @@
 
 ## Наступні кроки
 
-1. **Нативний GUI-перепис — наступний і єдиний активний напрям.** ADR-015
-   (Slint, GPLv3/AGPL-сумісність) затверджено власником 2026-12-20, ADR-001
-   позначено `SUPERSEDED`. Етапи 0–8 — у `docs/ROADMAP.md` (розділ «Нативний
-   GUI-перепис»), інша розробка на паузі. Етап 0: Linux/Wayland spike уже
-   працює (`spike/slint-ui/`, див. його README) — лишилося перевірити X11,
-   Windows та IME. Етап 1 завершено (`crates/lumen-core`, тонкий
-   `src-tauri`-адаптер), Етап 2 — каркас `crates/lumen-app` (навігація,
-   тема, зірка, i18n, рух, діалог «Про»), Етап 3 — пошук і результати
-   (дебаунс/скасування, плитки, рівні довіри, діалог джерел, Download/Add
-   torrent, ризик-діалог, toast) через `lumen-core`, Етап 4 — завантаження
-   й торенти (черга, прогрес/швидкість/ETA, пауза/продовження, скасування з
-   підтвердженням, видалення, відновлення, деталі торента), Етап 5 —
-   центр драйверів (сканування/пошук/встановлення з підтвердженням і
-   логом), «Оновлення», «Встановлені», «Історія», Етап 6 —
-   налаштування, мова, «Про застосунок» із ліцензіями, автооновлення з
-   Minisign-перевіркою, Етап 7 — системні діалоги файлів, відкриття
-   файлу/теки, сповіщення, трей, іконки застосунку/інсталятора із зіркою,
-   анімації, клавіатурна навігація й доступність. Наступний — Етап 8:
-   пакування (tar.gz + install.sh, портативний AppImage-еквівалент, Windows
-   NSIS) і CI без Tauri/Node/WebKit, той самий ключ Minisign і `latest.json`
-   для оновлення 0.1.6 → 0.2.0, прибирання `src/` і Tauri, оновлення
-   README/документації.
+1. **Нативний GUI-перепис завершено (етапи 0–8, 0.1.7).** Уся подальша
+   розробка знову відкрита. Щоб випустити 0.1.7: перевірити CI-збірку тегу
+   `v0.1.7` (або зібрати локально скриптами), перевірити `latest.json` і
+   підписи, за потреби перевірити оновлення з 0.1.6 на публічному дзеркалі.
 2. Виправити автоочищення артефактів у `.github/workflows/build.yml` (у
    запуску 50633395798 крок відпрацював і артефактів `0`, але варто
    перевіряти на кожному релізі).
 3. Вирішити з власником, коли відкривати репозиторій або чи потрібне публічне
    дзеркало релізів для автооновлення; після цього перевірити реальний цикл
    оновлення.
-4. Після перепису: Windows-встановлення драйверів (новий ADR, UAC +
+4. Далі за планом: Windows-встановлення драйверів (новий ADR, UAC +
    `pnputil`/`expand`), політика верифікації (M4: хеші, підписи, репутація),
    якість тестів і релізний процес.
 
@@ -301,14 +317,13 @@
   ```
   Звичайний `curl` на `releases/download/...` для приватного репо дає 404 —
   це очікувано.
-- Локальні тести:
+- Локальні тести (нативний стек, без Node/Tauri):
   ```bash
-  (cd crates/lumen-core && cargo test --lib)
-  (cd src-tauri && cargo test --lib)
-  npm run build
-  # автономний бінарник ОБОВ'ЯЗКОВО з фічею custom-protocol, інакше вантажить
-  # dev-сервер localhost:1420:
-  cargo build --release --features custom-protocol --manifest-path src-tauri/Cargo.toml
+  cargo test --lib --manifest-path crates/lumen-core/Cargo.toml
+  cargo test --manifest-path crates/lumen-app/Cargo.toml
+  cargo test --manifest-path crates/lumen-sign/Cargo.toml
+  cargo build --release --manifest-path crates/lumen-app/Cargo.toml
+  scripts/build-linux-release.sh --no-sign   # + APPIMAGETOOL=... для AppImage
   python3 scripts/generate-latest-json.py   # лише з VERSION/RELEASE_TAG/REPOSITORY/ARTIFACTS_DIR
   ```
 - `crates/lumen-core/src/search/driver.rs`: Windows-модуль `catalog` має бути

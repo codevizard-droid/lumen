@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Living index — 8 approved, 3 proposed, 4 superseded |
-| **Last updated** | 2026-12-20 |
+| **Last updated** | 2026-12-21 |
 | **Owner** | Lumen project owner |
 | **Next available number** | `ADR-016` |
 | **Companion documents** | [PROJECT_VISION.md](../PROJECT_VISION.md), [ROADMAP.md](../ROADMAP.md) |
@@ -28,8 +28,8 @@
 agreement does not approve an ADR. The owner must say `APPROVED` (or the
 equivalent in writing). ADR-004…005 remain **PROPOSED** even though parts of
 their decisions already exist in code: the records still need sign-off.
-ADR-001 was superseded by the approved ADR-015 on 2026-12-20; the Tauri stack
-remains in the 0.1.x releases until the Slint migration cutover. ADR-008 was
+ADR-001 was superseded by the approved ADR-015 on 2026-12-20; the Slint
+migration completed in v0.1.7 (2026-12-21), and the Tauri/React code was removed. ADR-008 was
 approved with the owner's 2026-11-26 task instruction to
 remove web pages and implement file-first results. On 2026-12-16 the owner
 approved ADR-009…014 (persistence, embedded BitTorrent, AGPL-3.0-or-later,
@@ -120,7 +120,7 @@ irreversible choice.
 | [ADR-009](ADR-009-sqlite-persistence.md) | SQLite persistence for history, settings, downloads, and torrents | APPROVED | Retrospective | 2026-12-16 | 003, 010, 014 |
 | [ADR-010](ADR-010-embedded-bittorrent.md) | Embedded BitTorrent engine (`librqbit`) alongside HTTP downloads | APPROVED | Retrospective | 2026-12-16 | 006, 008, 009 |
 | [ADR-011](ADR-011-license-agpl.md) | Licence — GNU AGPL-3.0-or-later | APPROVED | Retrospective | 2026-12-16 | 007 |
-| [ADR-012](ADR-012-minisign-auto-update.md) | Auto-update via `tauri-plugin-updater` and Minisign signatures | APPROVED | Retrospective | 2026-12-16 | 010 |
+| [ADR-012](ADR-012-minisign-auto-update.md) | Auto-update via Minisign signatures and `latest.json` (native updater since v0.1.7) | APPROVED | Retrospective | 2026-12-16 | 010, 015 |
 | [ADR-013](ADR-013-linux-driver-source.md) | Platform-specific driver sources; Linux uses distribution packages | APPROVED | Retrospective | 2026-12-16 | 004, 008, 014 |
 | [ADR-014](ADR-014-privileged-driver-install.md) | Privileged driver installation from the driver centre | APPROVED | Retrospective | 2026-12-16 | 009, 013 |
 | [ADR-015](ADR-015-native-rust-gui.md) | Native Rust GUI toolkit: replace Tauri WebView/React with Slint | APPROVED | Prospective | 2026-12-20 | 001, 011, 012 |
@@ -136,14 +136,14 @@ Use this map to find the relevant record before proposing a change.
 
 | Domain | Decision | ADR |
 |---|---|---|
-| Desktop runtime | Tauri 2 + Rust + React; no Electron → superseded by native Slint GUI (ADR-015, migration stages in ROADMAP) | 001, 015 |
+| Desktop runtime | Native Rust + Slint GUI (v0.1.7); Tauri 2 + React superseded, no WebView/Electron | 001, 015 |
 | Page vs file | File-first only; no browser handoff; Web contributes direct files only | 008 |
 | Persistence | SQLite via SQLx (`db.rs`, migrations) stores history, settings, download tasks, torrent tasks, AV cache; startup restore | 009 (supersedes 003) |
 | Trust | Advisory `safe` / `caution` / `danger`; source trust `Official` / `Verified` / `Community` | 004, 008 |
 | Search | Pluggable providers, live fan-out, per-provider timeout, local lexical ranking, grouped file tiles | 005, 008 |
 | Downloads | HTTP(S) streaming with `.part` resume, queue/retry, plus embedded BitTorrent via `librqbit` (`torrent.rs`); Windows MSI removed | 010 (supersedes 006) |
-| Licensing | GNU AGPL-3.0-or-later (`LICENSE`, `NOTICE`, `Cargo.toml`, `package.json`) | 011 (supersedes 007) |
-| Auto-update | `tauri-plugin-updater` + Minisign signatures, `latest.json`; private repo gives 404 until public or mirrored | 012 |
+| Licensing | GNU AGPL-3.0-or-later (`LICENSE`, `NOTICE`, `Cargo.toml`) | 011 (supersedes 007) |
+| Auto-update | Native `lumen-core::updater` + Minisign signatures, `latest.json` (same key/format as 0.1.6); private repo gives 404 until public or mirrored | 012 |
 | Drivers | Platform-specific sources: Microsoft Update Catalog on Windows; distribution packages on Linux; confirmed privileged install on Linux | 013, 014 |
 
 ---
@@ -156,13 +156,12 @@ lie. They are **not** permission to start coding before the documentation gate.
 
 | Gap | Evidence | Conflicts with | Tracked by |
 |---|---|---|---|
-| Provisional search risk is heuristic; final risk is computed on resolve, but the `danger` check is only in React (`App.tsx`) and `start_download`/`torrent_start` do not enforce it in the backend | `search/*`, `resolver.rs`, `App.tsx`, `lib.rs` | ADR-004 | TRUST-102 |
+| Provisional search risk is heuristic; final risk is computed on resolve, but the `danger` check is only in the UI (`crates/lumen-app/src/main.rs`) and `start_download`/`torrent_start` do not enforce it in the backend | `search/*`, `resolver.rs`, `crates/lumen-app/src/main.rs`, `lib.rs` | ADR-004 | TRUST-102 |
 | Provider risk/trust heuristics remain coarse: Archive.org and Web hardcode `safe`, GitHub marks third-party repos `Official`, and torrent search always uses `caution` | `search/archive.rs`, `search/web.rs`, `search/github.rs`, `search/torrent.rs` | ADR-004, ADR-008 | TRUST-102 |
-| `category` is sent as `null` from `App.tsx` and ignored by the backend; non-special category pills do not filter search results | `src/App.tsx`, `src-tauri/src/search/mod.rs` | ADR-005 | SRCH-102 |
-| Provider errors/timeouts are collected in `ProviderStatus` but not shown by the UI; one slow provider still delays the whole search up to the 8 s per-provider timeout | `search/mod.rs`, `App.tsx` | ADR-005 | SRCH-101 |
-| Resolver/downloader accept arbitrary URLs from the webview; no allowlist or private-network block; `saveDir` is not confined to the downloads root; `read_file`/`write_file` accept arbitrary paths | `lib.rs`, `resolver.rs`, `downloader.rs`, `db.rs` | ADR-006, ADR-008, vision P4/P9 | SEC-102, SEC-104 |
-| Archive/GitHub resolution can fall back to an item/repository page, and non-Web sources download the result without checking that it is a file | `resolver.rs` returns the original URL on failure; `App.tsx` downloads it | ADR-008 | RES-101 |
-| CSP is disabled | `tauri.conf.json` → `"csp": null` | ADR-001, security boundary | SEC-101 |
+| `category` is still sent as `null` to the backend; category pills filter results client-side in the Slint app | `crates/lumen-app/src/main.rs`, `crates/lumen-core/src/search/mod.rs` | ADR-005 | SRCH-102 |
+| Provider errors/timeouts are collected in `ProviderStatus` but not shown by the UI; one slow provider still delays the whole search up to the 8 s per-provider timeout | `search/mod.rs`, `crates/lumen-app/src/main.rs` | ADR-005 | SRCH-101 |
+| Resolver/downloader accept arbitrary URLs from search results; no allowlist or private-network block; `saveDir` is not confined to the downloads root | `resolver.rs`, `downloader.rs`, `db.rs`, `crates/lumen-app/src/main.rs` | ADR-006, ADR-008, vision P4/P9 | SEC-102, SEC-104 |
+| Archive/GitHub resolution can fall back to an item/repository page, and non-Web sources download the result without checking that it is a file | `resolver.rs` returns the original URL on failure; `crates/lumen-app/src/main.rs` downloads it | ADR-008 | RES-101 |
 | There is no disk-space check or bandwidth limit | `downloader.rs` | vision P3 | DL-104, DL-105 |
 | Ranking still has no dedicated unit tests; many provider tests are live-only (`#[ignore]`) | `ranking.rs`, `search/*` | ADR-004, ADR-005 | QUAL-101 |
 | README duplicates the roadmap summary; keep it synchronized with `docs/ROADMAP.md` | `README.md` | vision P2 | DOC-101 |

@@ -3,6 +3,7 @@
 Status: APPROVED
 Date: 2026-12-20
 Record type: Prospective
+Implemented in: v0.1.7 (2026-12-21, stages 0–8)
 Supersedes: ADR-001
 Superseded by: —
 
@@ -54,7 +55,7 @@ Recorded constraints and forces:
   torrents via `librqbit`, SQLite via SQLx, driver centre, updater, AV scan)
   and its tests intact; only the presentation and IPC layer change.
 - During migration the Tauri app remains shippable, and the final cutover
-  preserves the update channel so installed 0.1.6 users can receive 0.2.0.
+  preserves the update channel so installed 0.1.6 users can receive 0.1.7.
 
 Non-goals:
 
@@ -222,14 +223,14 @@ dependencies or uncertain Linux support.
   by Stage 0 spike and per-stage manual QA on Linux (Wayland + X11) and
   Windows.
 - Divergence between the Tauri UI and the Slint UI during the transition;
-  mitigated by freezing features and shipping only the Slint app as 0.2.0.
+  mitigated by freezing features and shipping only the Slint app as 0.1.7.
 - Slint licence interpretation for AGPL-3.0-or-later; mitigated by `GPLv3`
   option and documented attribution in About. Re-confirm before approval.
 
 ## Related ADRs
 
-- ADR-001 — Desktop stack: Tauri 2 + Rust over Electron (to be superseded once
-  this ADR is implemented)
+- ADR-001 — Desktop stack: Tauri 2 + Rust over Electron (superseded by this
+  ADR; the Tauri/React code was removed in v0.1.7)
 - ADR-009 — SQLite persistence (unchanged)
 - ADR-010 — Embedded BitTorrent (unchanged)
 - ADR-011 — Licence AGPL-3.0-or-later (constrains toolkit licence)

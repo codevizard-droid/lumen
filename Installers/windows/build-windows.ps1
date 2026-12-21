@@ -1,38 +1,32 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Builds the Lumen Windows installer (NSIS .exe).
+    Builds the native Lumen Windows installer (NSIS .exe).
 
 .DESCRIPTION
-    Verifies the toolchain, installs npm dependencies and runs the Tauri
-    bundler. Produces (under the Cargo target dir, which honours
-    $env:CARGO_TARGET_DIR):
-        <target>\release\bundle\nsis\*.exe (+ .exe.sig when signed)
+    Checks the Rust toolchain and makensis, runs the Rust tests, builds the
+    native Slint application with Cargo and packages it with NSIS. No Node,
+    Tauri or WebView is involved.
 
-    With $env:TAURI_SIGNING_PRIVATE_KEY and
-    $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD set, the updater artifacts are
-    signed with Minisign and `<installer>.sig` files are created. Without the
-    key the script builds with `--no-sign` and warns that `.sig` files are
-    missing (such a build cannot be used for auto-updates).
+    Produces under the Cargo target dir (honours $env:CARGO_TARGET_DIR):
+        <target>\release\lumen.exe
+        <target>\release\nsis\Lumen_<version>_x64-setup.exe
+        <target>\release\nsis\Lumen_<version>_x64-setup.exe.sig (when signed)
 
-.PARAMETER Bundle
-    Which bundles to build: nsis or all (default; MSI is no longer built).
+    With TAURI_SIGNING_PRIVATE_KEY (and TAURI_SIGNING_PRIVATE_KEY_PASSWORD)
+    set, the installer is signed with the project's Minisign update key via
+    crates/lumen-sign and `<installer>.sig` is created. Without the key the
+    script builds unsigned and warns that auto-updates cannot use the build.
 
-.PARAMETER SkipInstall
-    Skip `npm ci` (useful for repeated builds).
+.PARAMETER SkipTests
+    Skip the Rust unit tests (CI runs them in separate steps).
 
 .EXAMPLE
     .\Installers\windows\build-windows.ps1
-
-.EXAMPLE
-    .\Installers\windows\build-windows.ps1 -Bundle nsis
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('nsis', 'all')]
-    [string]$Bundle = 'all',
-
-    [switch]$SkipInstall
+    [switch]$SkipTests
 )
 
 $ErrorActionPreference = 'Stop'
@@ -51,89 +45,74 @@ function Assert-Command([string]$Name, [string]$Hint) {
     Write-Host ("    {0,-8} {1}" -f $Name, $cmd.Source) -ForegroundColor DarkGray
 }
 
-# Resolve the repository root (two levels up from this script).
+function Get-AppVersion([string]$CargoToml) {
+    $line = Select-String -Path $CargoToml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
+    if (-not $line) { throw "Could not read version from $CargoToml" }
+    return $line.Matches[0].Groups[1].Value
+}
+
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 Push-Location $repoRoot
 try {
-    Write-Host "Lumen - Windows build" -ForegroundColor Magenta
+    Write-Host "Lumen - Windows build (native Slint app)" -ForegroundColor Magenta
     Write-Host "Repository: $repoRoot"
 
     Write-Step 'Checking toolchain'
-    Assert-Command 'node'  'Install Node.js 20+ from https://nodejs.org'
     Assert-Command 'cargo' 'Install Rust from https://rustup.rs'
     Assert-Command 'rustc' 'Install Rust from https://rustup.rs'
-
-    # Prefer npm.cmd: the npm.ps1 shim is blocked when the PowerShell execution
-    # policy is Restricted (the default on many machines).
-    $npm = (Get-Command 'npm.cmd' -ErrorAction SilentlyContinue).Source
-    if (-not $npm) {
-        $npmCmd = Get-Command 'npm' -ErrorAction SilentlyContinue
-        if (-not $npmCmd) { throw "'npm' was not found in PATH. Install Node.js 20+ from https://nodejs.org" }
-        $npm = $npmCmd.Source
-    }
-    Write-Host ("    {0,-8} {1}" -f 'npm', $npm) -ForegroundColor DarkGray
+    Assert-Command 'makensis' 'Install NSIS (for example: choco install nsis -y)'
 
     $arch = (rustc -vV | Select-String '^host:').ToString()
     Write-Host "    $arch" -ForegroundColor DarkGray
     if ($arch -notmatch 'windows-msvc') {
-        Write-Warning "Default Rust host is not windows-msvc. Tauri needs the MSVC toolchain."
-        Write-Warning "Run: rustup default stable-x86_64-pc-windows-msvc"
+        Write-Warning "Default Rust host is not windows-msvc. Use stable-x86_64-pc-windows-msvc."
     }
 
-    if (-not $SkipInstall) {
-        Write-Step 'Installing npm dependencies (npm ci)'
-        & $npm ci
-        if ($LASTEXITCODE -ne 0) { throw "npm ci failed with exit code $LASTEXITCODE" }
-    }
+    $version = Get-AppVersion (Join-Path $repoRoot 'crates\lumen-app\Cargo.toml')
+    Write-Host "    version  $version" -ForegroundColor DarkGray
 
-    Write-Step 'Running Rust unit tests'
-    Push-Location (Join-Path $repoRoot 'src-tauri')
-    try {
-        cargo test --lib
-        if ($LASTEXITCODE -ne 0) { throw "cargo test failed with exit code $LASTEXITCODE" }
-    }
-    finally {
-        Pop-Location
-    }
-    Write-Step 'Running lumen-core unit tests'
-    Push-Location (Join-Path $repoRoot 'crates/lumen-core')
-    try {
-        cargo test --lib
+    if (-not $SkipTests) {
+        Write-Step 'Running Rust unit tests'
+        cargo test --lib --manifest-path (Join-Path $repoRoot 'crates\lumen-core\Cargo.toml')
         if ($LASTEXITCODE -ne 0) { throw "lumen-core cargo test failed with exit code $LASTEXITCODE" }
-    }
-    finally {
-        Pop-Location
-    }
-
-    $bundles = 'nsis'
-    Write-Step "Building bundles: $bundles"
-
-    $tauriArgs = @('run', 'tauri', 'build', '--', '--bundles', $bundles)
-    if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
-        Write-Warning 'TAURI_SIGNING_PRIVATE_KEY is not set. Building with --no-sign; no updater .sig files will be produced.'
-        $tauriArgs += '--no-sign'
-    }
-    elseif ([string]::IsNullOrEmpty($env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) {
-        Write-Warning 'TAURI_SIGNING_PRIVATE_KEY_PASSWORD is not set. Tauri may prompt for the key password.'
+        cargo test --manifest-path (Join-Path $repoRoot 'crates\lumen-app\Cargo.toml')
+        if ($LASTEXITCODE -ne 0) { throw "lumen-app cargo test failed with exit code $LASTEXITCODE" }
+        cargo test --manifest-path (Join-Path $repoRoot 'crates\lumen-sign\Cargo.toml')
+        if ($LASTEXITCODE -ne 0) { throw "lumen-sign cargo test failed with exit code $LASTEXITCODE" }
     }
 
-    & $npm @tauriArgs
-    if ($LASTEXITCODE -ne 0) { throw "tauri build failed with exit code $LASTEXITCODE" }
+    Write-Step 'Building Lumen (release)'
+    cargo build --release --manifest-path (Join-Path $repoRoot 'crates\lumen-app\Cargo.toml')
+    if ($LASTEXITCODE -ne 0) { throw "cargo build failed with exit code $LASTEXITCODE" }
+
+    $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $repoRoot 'crates\lumen-app\target' }
+    $exe = Join-Path $targetDir 'release\lumen.exe'
+    if (-not (Test-Path $exe)) { throw "Built executable not found: $exe" }
+
+    $nsisDir = Join-Path $targetDir 'release\nsis'
+    New-Item -ItemType Directory -Force -Path $nsisDir | Out-Null
+    $outExe = Join-Path $nsisDir "Lumen_${version}_x64-setup.exe"
+    $nsi = Join-Path $repoRoot 'Installers\windows\lumen.nsi'
+    $icon = Join-Path $repoRoot 'Installers\windows\lumen.ico'
+
+    Write-Step 'Packaging with NSIS'
+    & makensis "/DVERSION=$version" "/DSOURCE_EXE=$exe" "/DOUTFILE=$outExe" "/DICON_FILE=$icon" $nsi
+    if ($LASTEXITCODE -ne 0) { throw "makensis failed with exit code $LASTEXITCODE" }
+    if (-not (Test-Path $outExe)) { throw "Installer not found: $outExe" }
+
+    $hasKey = -not [string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY) -or
+              -not [string]::IsNullOrWhiteSpace($env:LUMEN_SIGNING_PRIVATE_KEY)
+    if ($hasKey) {
+        Write-Step 'Signing installer with Minisign'
+        cargo run --quiet --release --manifest-path (Join-Path $repoRoot 'crates\lumen-sign\Cargo.toml') -- $version $outExe
+        if ($LASTEXITCODE -ne 0) { throw "lumen-sign failed with exit code $LASTEXITCODE" }
+    }
+    else {
+        Write-Warning 'TAURI_SIGNING_PRIVATE_KEY is not set. Building unsigned; no updater .sig file will be produced.'
+    }
 
     Write-Step 'Build artifacts'
-    # Respect CARGO_TARGET_DIR (useful when the system drive is low on space).
-    $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $repoRoot 'src-tauri\target' }
-    $bundleDir = Join-Path $targetDir 'release\bundle'
-    $artifacts = @()
-    $dir = Join-Path $bundleDir 'nsis'
-    if (Test-Path $dir) {
-        $artifacts += Get-ChildItem $dir -File | Where-Object { $_.Name -match '\.exe(\.sig)?$' }
-    }
-
-    if ($artifacts.Count -eq 0) {
-        throw "No installers found under $bundleDir"
-    }
-
+    $artifacts = Get-ChildItem $nsisDir -File | Where-Object { $_.Name -match '\.exe(\.sig)?$' }
     foreach ($file in ($artifacts | Sort-Object Name)) {
         $hash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLower()
         Write-Host ("    {0}  ({1:N1} MB)" -f $file.FullName, ($file.Length / 1MB)) -ForegroundColor Green
@@ -146,7 +125,7 @@ try {
     }
 
     Write-Host ""
-    Write-Host "Copy the installers and .sig files into Installers\windows\ to publish them." -ForegroundColor Yellow
+    Write-Host "Installer is in $nsisDir" -ForegroundColor Yellow
 }
 finally {
     Pop-Location

@@ -5,7 +5,7 @@ Date: 2026-11-25
 Record type: Retrospective
 Implemented in: v0.1.0 (2026-11-21)
 Supersedes: —
-Superseded by: ADR-015 (native Rust GUI / Slint; migration in progress)
+Superseded by: ADR-015 (native Rust GUI / Slint; implemented in v0.1.7, Tauri/React removed)
 
 ## Context
 

@@ -5,8 +5,9 @@ Lumen — швидкий кросплатформний настільний з�
 застосунку. Це **file-first** пошук: результати — це кілька плиток файлів, а не
 список вебсайтів.
 
-Побудований на **Rust + Tauri 2** з інтерфейсом на **React + Tailwind CSS**:
-темна пастельна тема та плавні анімації.
+Починаючи з 0.1.7 Lumen — **повністю нативний застосунок на Rust + Slint**:
+без WebView, WebKitGTK, WebView2, React і Tauri. Темна пастельна тема, плавні
+анімації та одна зірка-логотип із `Installers/linux/lumen.svg`.
 
 ## Можливості
 
@@ -48,8 +49,7 @@ Lumen — швидкий кросплатформний настільний з�
   антивірусний сканер перевіряє завантажені файли.
 - **Локальна історія та налаштування** — SQLite (SQLx-міграції) зберігає
   історію пошуку, завдання завантажень і торентів, кеш антивірусної перевірки
-  та налаштування; активні завантаження відновлюються після перезапуску,
-  налаштування можна експортувати й імпортувати як JSON.
+  та налаштування; активні завантаження відновлюються після перезапуску.
 - **Центр драйверів** — платформні джерела драйверів: на Windows пошук за
   ID обладнання (HWID) у Microsoft Update Catalog, на Linux — пакети з
   репозиторіїв дистрибутива (Arch, Debian/Ubuntu, Fedora). Сканування
@@ -67,6 +67,12 @@ Lumen — швидкий кросплатформний настільний з�
   встановлення). Є пошук, фільтр за джерелом і посторінковий показ.
 - **Вбудований BitTorrent-клієнт** (`librqbit`) — завантаження торентів за
   магнет-посиланням усередині застосунку.
+- **Нативні інтеграції** — системний вибір теки, відкриття файлу/теки, показ
+  файлу у файловому менеджері, сповіщення про завершення, системний трей,
+  іконки застосунку та інсталятора.
+- **Клавіатура й доступність** — `Ctrl+1…7` перемикає вкладки, `Ctrl+F`/`Ctrl+K`
+  фокусує пошук, `Ctrl+Q` виходить, `Escape` закриває верхній діалог; кнопки
+  й поля мають accessible-мітки та фокус із клавіатури.
 - **Підтримка мов** — інтерфейс англійською, українською та російською; мова
   перемикається в Налаштуваннях.
 - **Автооновлення Lumen** — перевірка нового релізу під час запуску та
@@ -78,15 +84,16 @@ Lumen — швидкий кросплатформний настільний з�
 
 | Рівень | Технологія |
 | --- | --- |
-| Бекенд | Rust, Tauri 2, Tokio, Reqwest |
+| Бекенд | Rust 2024, Tokio, Reqwest |
+| Інтерфейс | Rust + Slint 1.19 (нативний рендеринг, без WebView/HTML/CSS/JS) |
+| Шрифти | Noto Sans Regular/Bold (вбудовані, кирилиця) |
 | Пошук | GitHub API, Archive.org API, Winget (маніфести `winget-pkgs`), Flathub API, PyPI, npm, crates.io, Snapcraft, Microsoft Store, SourceForge, FossHub, FileHippo, Softpedia, Scoop, Chocolatey, Torrent (librqbit), прямі файли з мережі |
-| Фронтенд | React 19, TypeScript, Tailwind CSS 4, Framer Motion, Lucide |
 | База даних | SQLite + SQLx-міграції (історія пошуку, завдання завантажень і торентів, кеш антивірусу, налаштування) |
 | Антивірус | Вбудований сканер завантажених файлів (зокрема Windows Defender на Windows) |
 | Оновлення програм | Системні менеджери пакетів: pacman / checkupdates + AUR, APT, DNF, Zypper, Flatpak, Snap, Winget |
 | Інвентар програм | Пакети pacman/AUR, DPKG, RPM, Flatpak, Snap і Uninstall-реєстр Windows |
-| Оновлення Lumen | `tauri-plugin-updater` + Minisign + `latest.json` |
-| Пакування | Linux: автономний бінарний файл у `.tar.gz` + `install.sh`, окремо AppImage; Windows: лише NSIS `.exe` через GitHub Actions |
+| Оновлення Lumen | `lumen-core::updater` + Minisign + `latest.json` |
+| Пакування | Linux: автономний бінарник у `.tar.gz` + `install.sh`, AppImage (`appimagetool`); Windows: NSIS `.exe` (`makensis`) через GitHub Actions |
 
 ## Розробка
 
@@ -94,141 +101,104 @@ Lumen — швидкий кросплатформний настільний з�
 
 - Rust (через [rustup](https://rustup.rs)) — на Windows використовуйте
   інструментарій `stable-x86_64-pc-windows-msvc`
-- Node.js 20+
-- Linux: `webkit2gtk-4.1`, `gtk3`, `libayatana-appindicator3` (вимоги Tauri),
-  `patchelf` (для пакування AppImage)
+- Linux: `build-essential`, `pkg-config`, `libfontconfig1-dev`, `libssl-dev`,
+  `libxkbcommon-dev`, `libwayland-dev`, `libx11-dev`
 - Windows: **Microsoft C++ Build Tools** («Desktop development with C++») і
-  **WebView2** (є у Windows 10/11)
+  **NSIS** (`makensis` у `PATH`) для інсталятора
+- WebView2, WebKitGTK, GTK, Node.js і Tauri **не потрібні**
 
 ### Запуск
 
 ```bash
-npm install
-npm run tauri dev
+cargo run --manifest-path crates/lumen-app/Cargo.toml
 ```
-
-У Windows PowerShell, якщо `npm.ps1` заблоковано політикою виконання,
-використовуйте `npm.cmd run tauri dev`.
 
 ### Тестування
 
 ```bash
-# ядро без Tauri: пошук, резолвер, завантажувач, драйвери, оновлення
-(cd crates/lumen-core && cargo test --lib)
-# тонкий Tauri-адаптер (команди/події для React)
-(cd src-tauri && cargo test --lib)
-# нативний Slint-застосунок (хелпери UI/пошуку)
-(cd crates/lumen-app && cargo test)
+# ядро: пошук, резолвер, завантажувач, драйвери, оновлення
+cargo test --lib --manifest-path crates/lumen-core/Cargo.toml
+# нативний Slint-застосунок
+cargo test --manifest-path crates/lumen-app/Cargo.toml
+# інструмент підпису оновлень
+cargo test --manifest-path crates/lumen-sign/Cargo.toml
 # живі мережеві тести ядра
-(cd crates/lumen-core && cargo test --lib -- --ignored)
+cargo test --lib --manifest-path crates/lumen-core/Cargo.toml -- --ignored
 ```
 
 ### Збірка
 
-CI збирає підписані активи оновлення: `createUpdaterArtifacts` створює
-поруч з інсталяторами файли `.sig`. Для повної локальної збірки з підписами
-потрібен приватний ключ Minisign у змінних середовища (не комітьте його):
-
 ```bash
-export TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.config/lumen/updater/lumen.key)"
-export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat ~/.config/lumen/updater/lumen.key.password)"
-npm run tauri build
+cargo build --release --manifest-path crates/lumen-app/Cargo.toml
+# бінарник: crates/lumen-app/target/release/lumen(.exe)
 ```
 
-Для локальної збірки без підпису (без файлів `.sig`) додайте `--no-sign`:
+Підписані релізні активи збираються так:
 
-```bash
-npm run tauri build -- --bundles appimage --no-sign
-```
+- **Linux:** `scripts/build-linux-release.sh` (потрібен `appimagetool`;
+  `--no-sign` — локальна збірка без підпису) → `dist-release/linux/`
+- **Windows:** `Installers\windows\build-release.ps1` (потрібні NSIS і Rust
+  MSVC) → `Installers\windows\`
 
-Приватний ключ зберігається лише в GitHub Secrets
-(`TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`) і локально
-поза репозиторієм; `.gitignore` виключає `*.key`, `*.key.pub`, `*.sec`.
-Генерація маніфесту оновлень для релізу: `python3 scripts/generate-latest-json.py`
-(її виконує release job після завантаження всіх артефактів).
+Обидва скрипти використовують той самий ключ Minisign, що й 0.1.x:
+`TAURI_SIGNING_PRIVATE_KEY` (base64, сирий вміст або шлях до ключа) і
+`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Підписує `crates/lumen-sign`. Приватний
+ключ зберігається лише в GitHub Secrets і локально поза репозиторієм;
+`.gitignore` виключає `*.key`, `*.key.pub`, `*.sec`.
 
-Інсталятори з’являються в `src-tauri/target/release/bundle/`. На Windows також
-можна запустити `Installers/windows/build-windows.ps1`, який перевіряє
-інструментарій, запускає тести та збирає NSIS-інсталятор (`--bundles nsis`;
-MSI не збирається). Якщо на системному диску не вистачає місця, задайте
-`CARGO_TARGET_DIR` на інший диск.
+Генерація маніфесту оновлень для релізу:
+`python3 scripts/generate-latest-json.py` (її виконує release job після
+завантаження всіх артефактів). CI описаний у `.github/workflows/build.yml`
+(теги `v*` або ручний запуск).
 
 ## Структура проєкту
 
 ```
 lumen/
-├── src/                         # фронтенд React
-│   ├── components/              # Logo, SearchBar, FileTile, ResultCard, SourceDialog,
-│   │                            # DownloadDrawer, SettingsDialog, UpdateDialog,
-│   │                            # DriverSearchPanel, SoftwareUpdatesPanel,
-│   │                            # SoftwareInventoryPanel, CategoryPills, FilterBar,
-│   │                            # RiskDialog, TorrentDetailsDialog,
-│   │                            # DriverInstallDialog
-│   ├── lib/                     # types, formatting helpers, trust/risk labels, i18n
-│   └── App.tsx                  # головний екран і стан
-├── crates/lumen-core/            # ядро без залежності від GUI/Tauri (ADR-015, етап 1)
-│   ├── src/
-│   │   ├── antivirus.rs         # сканер антивірусу завантажених файлів
-│   │   ├── db.rs                # SQLite: історія пошуку, завдання, налаштування
-│   │   ├── device.rs            # сканер пристроїв (PowerShell / lspci / lsusb)
-│   │   ├── downloader.rs        # двигун завантажень, черга, `.part`-продовження
-│   │   ├── events.rs            # EventSink — абстракція подій для GUI-адаптерів
-│   │   ├── installer.rs         # підготовка й привілейоване встановлення драйверів (pkexec/термінал)
-│   │   ├── inventory.rs         # інвентар встановлених програм (пакети Linux, реєстр Windows)
-│   │   ├── lib.rs               # Core, спільні операції пошуку/резолву
-│   │   ├── models.rs            # SearchResult, FileGroup, TrustLevel, DownloadTask…
-│   │   ├── ranking.rs           # нечітка оцінка релевантності
-│   │   ├── resolver.rs          # перетворення джерел на прямі посилання файлів
-│   │   ├── security.rs          # евристики ризику завантажень
-│   │   ├── torrent.rs           # вбудований BitTorrent-клієнт (librqbit)
-│   │   ├── updates.rs           # виявлення оновлень програм (pacman/AUR, APT, DNF, Zypper, Flatpak, Snap, Winget)
-│   │   └── search/              # трейт SearchProvider + провайдери
-│   │       ├── archive.rs        # Archive.org
-│   │       ├── cratesio.rs       # crates.io
-│   │       ├── driver.rs         # драйвери (Microsoft Update Catalog; Linux-пакети дистрибутивів)
-│   │       ├── filehippo.rs      # FileHippo
-│   │       ├── flathub.rs        # Flathub (API v2, .flatpakref)
-│   │       ├── fosshub.rs        # FossHub
-│   │       ├── github.rs         # GitHub
-│   │       ├── group.rs          # групування результатів у плитки
-│   │       ├── microsoft_store.rs# Microsoft Store
-│   │       ├── mod.rs            # реєстрація провайдерів у SearchEngine
-│   │       ├── npm.rs            # npm
-│   │       ├── official.rs       # офіційний каталог вендорів
-│   │       ├── package_manager.rs# Scoop і Chocolatey
-│   │       ├── pypi.rs           # PyPI
-│   │       ├── snapcraft.rs      # Snapcraft
-│   │       ├── softpedia.rs      # Softpedia (HTML + RSS-фід)
-│   │       ├── sourceforge.rs    # SourceForge
-│   │       ├── torrent.rs        # торент-індекс
-│   │       ├── web.rs            # веб-пошук лише прямих файлів
-│   │       └── winget.rs         # Winget (маніфести microsoft/winget-pkgs)
-│   ├── migrations/              # SQLx-міграції SQLite (download_tasks, torrent_tasks, …)
-│   └── Cargo.toml
-├── crates/lumen-app/            # нативний застосунок Slint (ADR-015, етап 2; WIP)
-│   ├── src/main.rs              # запуск вікна, метадані з lumen-core
-│   ├── ui/app.slint             # оболонка: навігація, тема, зірка, i18n, пошук/плитки, діалоги
-│   ├── fonts/                   # Noto Sans Regular/Bold (OFL, кирилиця, вбудовані)
-│   ├── build.rs                 # компіляція .slint
-│   └── Cargo.toml
-├── src-tauri/                   # тонкий адаптер Tauri (до етапу 8)
-│   ├── src/
-│   │   ├── app_updater.rs       # перевірка/встановлення оновлень Lumen (Minisign)
-│   │   ├── lib.rs               # команди/події Tauri → lumen-core, налаштування вікна
-│   │   └── main.rs
-│   ├── tauri.conf.json
-│   └── Cargo.toml
+├── crates/
+│   ├── lumen-core/              # ядро без залежності від GUI (ADR-015)
+│   │   ├── src/
+│   │   │   ├── antivirus.rs     # сканер антивірусу завантажених файлів
+│   │   │   ├── db.rs            # SQLite: історія пошуку, завдання, налаштування
+│   │   │   ├── device.rs        # сканер пристроїв (PowerShell / lspci / lsusb)
+│   │   │   ├── downloader.rs    # двигун завантажень, черга, `.part`-продовження
+│   │   │   ├── events.rs        # EventSink — абстракція подій для GUI-адаптерів
+│   │   │   ├── installer.rs     # підготовка й привілейоване встановлення драйверів
+│   │   │   ├── inventory.rs     # інвентар встановлених програм
+│   │   │   ├── lib.rs           # Core, спільні операції пошуку/резолву
+│   │   │   ├── models.rs        # SearchResult, FileGroup, TrustLevel, DownloadTask…
+│   │   │   ├── ranking.rs       # нечітка оцінка релевантності
+│   │   │   ├── resolver.rs      # перетворення джерел на прямі посилання файлів
+│   │   │   ├── security.rs      # евристики ризику завантажень
+│   │   │   ├── settings.rs      # AppSettings у SQLite
+│   │   │   ├── torrent.rs       # вбудований BitTorrent-клієнт (librqbit)
+│   │   │   ├── updater.rs       # перевірка, Minisign-перевірка й встановлення оновлень
+│   │   │   ├── updates.rs       # виявлення оновлень програм
+│   │   │   └── search/          # трейт SearchProvider + 17 провайдерів
+│   │   ├── migrations/          # SQLx-міграції SQLite
+│   │   └── Cargo.toml
+│   ├── lumen-app/               # нативний застосунок Slint (bin: lumen)
+│   │   ├── src/main.rs          # стан, мости подій, вкладки, діалоги
+│   │   ├── src/native.rs        # діалоги, відкриття, сповіщення, трей
+│   │   ├── ui/app.slint         # уся оболонка, тема, анімації, i18n
+│   │   ├── fonts/               # Noto Sans Regular/Bold (OFL, кирилиця)
+│   │   ├── icons/               # lumen.png, lumen-tray.png, lumen.ico
+│   │   ├── build.rs             # компіляція .slint + Windows-ресурси
+│   │   └── Cargo.toml
+│   └── lumen-sign/              # підпис релізних активів Minisign
 ├── docs/                        # візія, дорожня карта, ADR
 │   ├── ROADMAP.md
 │   ├── PROJECT_VISION.md
+│   ├── HANDOFF.md
 │   └── adr/                     # архітектурні рішення
 ├── Installers/
-│   ├── linux/                   # інструкції, install.sh, uninstall.sh, іконка
-│   └── windows/                 # скрипти збірки NSIS і підписування
+│   ├── linux/                   # install.sh, uninstall.sh, іконка, README
+│   └── windows/                 # lumen.nsi, скрипти збірки й підписування
 ├── scripts/
+│   ├── build-linux-release.sh   # tar.gz + AppImage + сирий бінарник
 │   └── generate-latest-json.py  # генерація latest.json з .sig для релізу
-├── .github/workflows/           # кросплатформна збірка та реліз
-└── package.json
+├── spike/slint-ui/              # історичний spike вибору Slint (Етап 0)
+└── .github/workflows/           # кросплатформна збірка та реліз
 ```
 
 ## Встановлення
@@ -271,8 +241,8 @@ Lumen перевіряє наявність нової версії під ча�
 `https://github.com/codevizard-droid/lumen/releases/latest/download/latest.json`.
 Його генерує `scripts/generate-latest-json.py` із реальних `.sig`-файлів
 релізу. Підписи Minisign лежать поруч з активами (`<файл>.sig`), публічний
-ключ — у `src-tauri/tauri.conf.json` (`plugins.updater.pubkey`), увімкнено
-`requireSignedVersion` для захисту від підміни версії в маніфесті.
+ключ — у `crates/lumen-core/src/updater.rs` (`UPDATE_PUBKEY`), перевіряється
+`version:` у trusted comment для захисту від підміни версії в маніфесті.
 Приватний ключ зберігається лише в GitHub Secrets
 (`TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`) та
 локально поза репозиторієм.
@@ -280,10 +250,10 @@ Lumen перевіряє наявність нової версії під ча�
 > GitHub Releases download URL не приймає авторизацію, тому для роботи
 > автооновлення релізи мають бути публічно доступними: публічний репозиторій
 > або публічне дзеркало `latest.json` та активів. Для приватного репозиторію
-> GitHub повертає 404 на запит плагіна: перевірка під час запуску тихо його
-> ігнорує, а ручна перевірка в Налаштуваннях повідомляє про помилку. Жодних
-> токенів у застосунку немає — після відкриття репозиторію автооновлення
-> запрацює без змін у коді.
+> GitHub повертає 404: перевірка під час запуску тихо його ігнорує, а ручна
+> перевірка в Налаштуваннях повідомляє про помилку. Жодних токенів у
+> застосунку немає — після відкриття репозиторію автооновлення запрацює без
+> змін у коді.
 
 ## Дорожня карта
 
@@ -296,30 +266,13 @@ Lumen перевіряє наявність нової версії під ча�
 - [x] Офіційний каталог вендорів (Chrome, Firefox, Telegram, 7-Zip)
 - [x] Вбудований BitTorrent-клієнт (`librqbit`) для завантаження торентів за
       магнет-посиланням
+- [x] Нативний GUI-перепис на Rust + Slint (ADR-015): етапи 0–8 завершено
 
-### Наступне в черзі (виконано)
+### Наступне (після перепису)
 
-- [x] SourceForge провайдер (`Перевірене`)
-- [x] Softpedia провайдер (`Перевірене`)
-- [x] Winget провайдер (`Офіційне`)
-- [x] Flathub провайдер (`Офіційне`)
-
-### Майбутнє
-
-- [x] Виявлення оновлень для сторонніх програм — вкладка «Оновлення»
-      (`updates.rs`, `SoftwareUpdatesPanel.tsx`)
-- [x] Інвентар програмного забезпечення — вкладка «Встановлені»
-      (`inventory.rs`, `SoftwareInventoryPanel.tsx`)
-- [x] Автооновлення Lumen — реалізовано через Minisign + `tauri-plugin-updater`:
-      перевірка під час запуску та в Налаштуваннях, прогрес, перезапуск,
-      `latest.json` і `.sig` у релізі
-- [x] Платформний центр драйверів — Microsoft Update Catalog на Windows,
-      пакети дистрибутивів (Arch, Debian/Ubuntu, Fedora) на Linux; встановлення
-      драйвера на Linux із підтвердженням через pkexec або термінал
-      (`search/driver.rs`, `installer.rs`, `DriverInstallDialog.tsx`)
-- [x] Збереження черги завантажень і торентів у SQLite, відновлення активних
-      завантажень після перезапуску, підтвердження скасування та видалення
-      завершених записів (`db.rs`, `migrations/`, `downloader.rs`, `DownloadDrawer.tsx`)
+- [ ] Windows-встановлення драйверів із центру драйверів (UAC + `pnputil`/`expand`; окремий ADR)
+- [ ] Політика перевірки (хеші, підписи, репутація) перед M4
+- [ ] Відкрити репозиторій або налаштувати публічне дзеркало релізів для автооновлення
 
 ## Примітки
 
@@ -333,6 +286,6 @@ Lumen перевіряє наявність нової версії під ча�
   менеджери пакетів, показує список і команду оновлення, але не запускає
   встановлення чи оновлення без згоди користувача.
 - Автооновлення Lumen перевіряє справжність завантаженого артефакту підписом
-  Minisign і версію в trusted comment (`requireSignedVersion`); приватний ключ
-  підпису не зберігається в репозиторії.
+  Minisign і версію в trusted comment; приватний ключ підпису не зберігається
+  в репозиторії.
 - Архітектурні рішення описані в [`docs/adr/INDEX.md`](docs/adr/INDEX.md).

@@ -30,7 +30,7 @@
     .\sign-windows.ps1 -Path .\bundle\nsis\Lumen_0.1.0_x64-setup.exe -CertificatePath C:\keys\lumen.pfx
 
 .EXAMPLE
-    .\sign-windows.ps1 -Path .\bundle\nsis\Lumen_0.1.6_x64-setup.exe -Thumbprint ABC123...
+    .\sign-windows.ps1 -Path .\Lumen_0.1.7_x64-setup.exe -Thumbprint ABC123...
 #>
 [CmdletBinding(DefaultParameterSetName = 'Pfx')]
 param(

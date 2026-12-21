@@ -140,11 +140,12 @@ pub fn notify(title: &str, body: &str) {
     }
     #[cfg(target_os = "windows")]
     {
-        use tauri_winrt_notification::{Duration, Toast};
-        let _ = Toast::new("com.lumen.search")
-            .title(title)
-            .text1(body)
-            .duration(Duration::Short)
+        use notify_rust::{Notification, Timeout};
+        let _ = Notification::new()
+            .summary(title)
+            .body(body)
+            .app_id("com.lumen.search")
+            .timeout(Timeout::Milliseconds(6000))
             .show();
     }
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]

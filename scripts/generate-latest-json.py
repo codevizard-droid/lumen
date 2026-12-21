@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the static Tauri updater manifest for a GitHub release."""
+"""Generate the static Lumen updater manifest for a GitHub release."""
 
 import base64
 import json
@@ -65,11 +65,10 @@ def main() -> int:
     platforms = {
         # Standalone Linux binary installed from the tar.gz archive.
         "linux-x86_64": platform_entry(standalone),
-        # AppImage bundle (patched bundle type marker on Linux).
+        # Portable AppImage bundle.
         "linux-x86_64-appimage": platform_entry(appimage),
-        # Tauri does not patch a per-bundle marker into Windows binaries, so
-        # the fallback target and the explicit NSIS target both point at the
-        # NSIS installer.
+        # The Windows build selects the explicit NSIS key; the legacy
+        # `windows-x86_64` key is kept for compatibility with 0.1.6 clients.
         "windows-x86_64": nsiss_entry,
         "windows-x86_64-nsis": nsiss_entry,
     }

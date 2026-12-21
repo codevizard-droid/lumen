@@ -3562,6 +3562,15 @@ fn install_update(ui: &AppWindow, state: &SharedState) {
                             st.update_status = "restarting".to_string();
                             apply_update_dialog(&ui, &st);
                         });
+                        // On Windows the NSIS installer is started in silent mode and
+                        // relaunches Lumen itself after replacing the files; spawning the
+                        // current executable here would race with the installer.
+                        #[cfg(target_os = "windows")]
+                        {
+                            let _ = relaunch;
+                            std::process::exit(0);
+                        }
+                        #[cfg(not(target_os = "windows"))]
                         match std::process::Command::new(&relaunch).spawn() {
                             Ok(_) => std::process::exit(0),
                             Err(error) => {

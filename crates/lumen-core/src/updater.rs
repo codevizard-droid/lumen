@@ -293,8 +293,10 @@ fn write_replacement(target: &Path, bytes: &[u8], version: &str) -> Result<(), S
 }
 
 /// Install verified update bytes over the running executable (Linux) or hand
-/// them to the signed NSIS installer (Windows). Returns the installed binary
-/// path or the downloaded installer path.
+/// them to the signed NSIS installer in silent mode (Windows). Returns the
+/// installed binary path or the downloaded installer path. On Windows the
+/// installer stops the running app, replaces it and starts the new version;
+/// the caller exits without relaunching the old executable.
 pub fn install_update(bytes: &[u8], info: &LumenUpdateInfo) -> Result<PathBuf, String> {
     #[cfg(target_os = "linux")]
     {

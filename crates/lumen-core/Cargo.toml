@@ -1,6 +1,6 @@
 [package]
 name = "lumen-core"
-version = "0.1.6"
+version = "0.1.7"
 description = "Lumen backend core: search, resolver, downloads, torrents, drivers, persistence, updates"
 authors = ["codevizard-droid"]
 edition = "2024"
