@@ -337,7 +337,7 @@ fn row_to_download_task(row: sqlx::sqlite::SqliteRow) -> DownloadTask {
     }
 }
 
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SearchHistoryEntry {
     pub id: i64,
     pub query: String,

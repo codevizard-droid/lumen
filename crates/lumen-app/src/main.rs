@@ -1,6 +1,12 @@
 slint::include_modules!();
 
-use lumen_core::events::EventSink;
+use lumen_core::db::SearchHistoryEntry;
+use lumen_core::device::{DeviceItem, Platform, PlatformInfo};
+use lumen_core::events::{DriverLogEvent, DriverStatusEvent, EventSink};
+use lumen_core::installer::InstallPlan;
+use lumen_core::inventory::{InstalledApp, InventoryResult};
+use lumen_core::search::driver::DriverDetail;
+use lumen_core::updates::{SoftwareUpdate, UpdateCheckResult};
 use lumen_core::models::{
     DownloadTask, FileGroup, GroupKind, ResolvedArtifact, SourceOption, TorrentTask, TrustLevel,
 };
@@ -27,6 +33,19 @@ impl UiEvents {
         if let Some(ui) = self.ui.upgrade() {
             ui.set_data_tick(1 - ui.get_data_tick());
         }
+    }
+
+    /// Re-project the install dialog after a status or log event.
+    fn push_install_update(&self) {
+        let Some(shared) = self.state.lock().unwrap().clone() else { return };
+        let ui_weak = self.ui.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let st = shared.lock().unwrap();
+            if st.install_phase == 1 {
+                apply_install_dialog(&ui, &st);
+            }
+        });
     }
 }
 
@@ -103,6 +122,35 @@ impl EventSink for UiEvents {
         }
         self.wake();
     }
+
+    fn driver_status(&self, event: &DriverStatusEvent) {
+        let Some(shared) = self.state.lock().unwrap().clone() else { return };
+        {
+            let mut st = shared.lock().unwrap();
+            if st.install_phase != 1 || st.install_hardware_id != event.hardware_id {
+                return;
+            }
+            st.install_stage = event.stage.clone();
+            if let Some(message) = &event.message {
+                st.install_log.push(format!("$ {message}"));
+                trim_install_log(&mut st.install_log);
+            }
+        }
+        self.push_install_update();
+    }
+
+    fn driver_log(&self, event: &DriverLogEvent) {
+        let Some(shared) = self.state.lock().unwrap().clone() else { return };
+        {
+            let mut st = shared.lock().unwrap();
+            if st.install_phase != 1 || st.install_hardware_id != event.hardware_id {
+                return;
+            }
+            st.install_log.push(event.line.clone());
+            trim_install_log(&mut st.install_log);
+        }
+        self.push_install_update();
+    }
 }
 
 /// Shared host state. Everything the UI displays is projected from here into
@@ -128,6 +176,45 @@ struct AppState {
     pending_toast: Option<String>,
     selected_download: Option<String>,
     selected_torrent: Option<String>,
+    // Drivers (Stage 5).
+    platform: PlatformInfo,
+    driver_tab: i32,
+    driver_query: String,
+    driver_examples: Vec<String>,
+    driver_devices: Vec<DeviceItem>,
+    driver_devices_loaded: bool,
+    driver_devices_loading: bool,
+    driver_device_filter: String,
+    driver_results: Vec<DriverDetail>,
+    driver_searched_id: String,
+    driver_searching: bool,
+    driver_error_raw: Option<String>,
+    driver_not_found: bool,
+    driver_seq: u64,
+    // Driver install dialog.
+    install_phase: i32,
+    install_plan: Option<InstallPlan>,
+    install_hardware_id: String,
+    install_stage: String,
+    install_log: Vec<String>,
+    install_status: String,
+    install_message: String,
+    // Updates.
+    updates: Option<UpdateCheckResult>,
+    updates_loading: bool,
+    updates_error: String,
+    updates_filter: String,
+    // Installed software inventory.
+    inventory: Option<InventoryResult>,
+    inventory_loading: bool,
+    inventory_error: String,
+    inventory_filter: String,
+    inventory_source: String,
+    inventory_visible: usize,
+    // Search history.
+    history: Vec<SearchHistoryEntry>,
+    history_loaded: bool,
+    history_loading: bool,
 }
 
 type SharedState = Arc<Mutex<AppState>>;
@@ -1296,6 +1383,11 @@ fn wire(ui: &AppWindow, state: &SharedState) {
                 let _ = core.db.set_setting("language", &code).await;
             });
             refresh_downloads(&ui, &st);
+            apply_drivers_view(&ui, &st);
+            apply_install_dialog(&ui, &st);
+            apply_updates_view(&ui, &st);
+            apply_inventory_view(&ui, &st);
+            apply_history_view(&ui, &st);
         });
     }
 
@@ -1675,6 +1767,240 @@ fn wire(ui: &AppWindow, state: &SharedState) {
             }
         });
     }
+
+    // ── Drivers / updates / inventory / history (Stage 5) ─────────────────
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_view_changed(move |view| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            handle_view_changed(&ui, &state, view);
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_driver_tab_picked(move |tab| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let tab = tab.clamp(0, 2);
+            let needs_devices = {
+                let mut st = state.lock().unwrap();
+                st.driver_tab = tab;
+                ui.set_driver_tab(tab);
+                !st.driver_devices_loaded && !st.driver_devices_loading
+            };
+            if needs_devices {
+                refresh_driver_devices(ui.as_weak(), state.clone());
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_driver_query_changed(move |query| {
+            let Some(_ui) = ui_weak.upgrade() else { return };
+            state.lock().unwrap().driver_query = query.to_string();
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_driver_search(move |query| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let target = if query.trim().is_empty() {
+                state.lock().unwrap().driver_query.clone()
+            } else {
+                query.to_string()
+            };
+            start_driver_search(ui.as_weak(), state.clone(), target);
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_driver_example_picked(move |query| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            ui.set_driver_query(query.clone());
+            start_driver_search(ui.as_weak(), state.clone(), query.to_string());
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_driver_devices_refresh(move || {
+            refresh_driver_devices(ui_weak.clone(), state.clone());
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_driver_device_filter_changed(move |filter| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let mut st = state.lock().unwrap();
+            st.driver_device_filter = filter.to_string();
+            apply_drivers_view(&ui, &st);
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_driver_device_search(move |hardware_id| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let target = hardware_id.trim().to_string();
+            if target.is_empty() {
+                return;
+            }
+            {
+                let mut st = state.lock().unwrap();
+                st.driver_tab = 0;
+                st.driver_query = target.clone();
+                ui.set_driver_tab(0);
+                ui.set_driver_query(target.clone().into());
+            }
+            start_driver_search(ui.as_weak(), state.clone(), target);
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_driver_download(move |index| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            handle_driver_download(&ui, &state, index);
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_driver_install(move |index| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            request_driver_install(&ui, &state, index);
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_driver_install_confirm(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            confirm_driver_install(&ui, &state);
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_driver_install_closed(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let phase = state.lock().unwrap().install_phase;
+            if phase == 1 || phase == 4 {
+                return;
+            }
+            ui.set_driver_install_open(false);
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_updates_refresh(move || {
+            refresh_updates(ui_weak.clone(), state.clone());
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_updates_filter_changed(move |filter| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let mut st = state.lock().unwrap();
+            st.updates_filter = filter.to_string();
+            apply_updates_view(&ui, &st);
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_updates_copy_command(move |command| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let command = command.to_string();
+            if command.is_empty() {
+                return;
+            }
+            let lang = state.lock().unwrap().lang;
+            let message = match copy_to_clipboard(&command) {
+                Ok(()) => match lang {
+                    1 => "Команду скопійовано".to_string(),
+                    2 => "Команда скопирована".to_string(),
+                    _ => "Command copied".to_string(),
+                },
+                Err(error) => format!(
+                    "{}: {error}",
+                    t(lang, "Could not copy", "Не вдалося скопіювати", "Не удалось скопировать")
+                ),
+            };
+            show_toast_weak(&ui.as_weak(), &state, message);
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_installed_refresh(move || {
+            refresh_inventory(ui_weak.clone(), state.clone());
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_installed_filter_changed(move |filter| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let mut st = state.lock().unwrap();
+            st.inventory_filter = filter.to_string();
+            st.inventory_visible = 100;
+            apply_inventory_view(&ui, &st);
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_installed_source_picked(move |key| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let mut st = state.lock().unwrap();
+            st.inventory_source = key.to_string();
+            st.inventory_visible = 100;
+            apply_inventory_view(&ui, &st);
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_installed_show_more(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let mut st = state.lock().unwrap();
+            st.inventory_visible += 100;
+            apply_inventory_view(&ui, &st);
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_history_refresh(move || {
+            refresh_history(ui_weak.clone(), state.clone());
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_history_picked(move |query| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let query = query.to_string();
+            ui.set_current_view(0);
+            ui.set_query(query.clone().into());
+            schedule_search(&ui, &state, query, true);
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_history_clear(move || {
+            clear_history(ui_weak.clone(), state.clone());
+        });
+    }
 }
 
 /// Reveal a finished file in the system file manager. Stage 7 will replace this
@@ -1710,6 +2036,1029 @@ fn open_in_file_manager(path: &str) -> Result<(), String> {
     {
         let _ = path;
         Err("Reveal in file manager is not available yet on this platform.".to_string())
+    }
+}
+
+
+// ── Stage 5: drivers, updates, inventory, history ─────────────────────────
+
+fn trim_install_log(log: &mut Vec<String>) {
+    const MAX_INSTALL_LOG_LINES: usize = 1000;
+    if log.len() > MAX_INSTALL_LOG_LINES {
+        let overflow = log.len() - MAX_INSTALL_LOG_LINES;
+        log.drain(0..overflow);
+    }
+}
+
+fn driver_examples_for(platform: &PlatformInfo) -> Vec<String> {
+    match platform.platform {
+        Platform::Windows => vec![
+            "PCI\\VEN_8086&DEV_1901".to_string(),
+            "USB\\VID_046D&PID_C52B".to_string(),
+            "HDAUDIO\\FUNC_01".to_string(),
+        ],
+        Platform::Linux => vec![
+            "PCI\\VEN_10DE&DEV_1F95".to_string(),
+            "10DE".to_string(),
+        ],
+        _ => Vec::new(),
+    }
+}
+
+fn driver_subtitle(platform: &PlatformInfo, lang: i32) -> String {
+    match platform.platform {
+        Platform::Windows => t(
+            lang,
+            "Direct downloads of official drivers from the Microsoft Update Catalog without leaving the app",
+            "Пряме завантаження офіційних драйверів із Microsoft Update Catalog без виходу із застосунку",
+            "Прямая загрузка официальных драйверов из Microsoft Update Catalog без выхода из приложения",
+        )
+        .to_string(),
+        Platform::Linux => match lang {
+            1 => format!(
+                "Пакети з репозиторіїв вашого дистрибутива ({}). Встановлення — у застосунку, від імені адміністратора.",
+                platform.driver_source
+            ),
+            2 => format!(
+                "Пакеты из репозиториев вашего дистрибутива ({}). Установка — в приложении, от имени администратора.",
+                platform.driver_source
+            ),
+            _ => format!(
+                "Packages from your distribution repositories ({}). Installation is done in the app, as administrator.",
+                platform.driver_source
+            ),
+        },
+        _ => match lang {
+            1 => format!(
+                "Центр драйверів не має джерела для платформи {}.",
+                platform.platform_label
+            ),
+            2 => format!(
+                "Центр драйверов не имеет источника для платформы {}.",
+                platform.platform_label
+            ),
+            _ => format!(
+                "The driver centre has no source for platform {}.",
+                platform.platform_label
+            ),
+        },
+    }
+}
+
+fn driver_placeholder(platform: &PlatformInfo, lang: i32) -> String {
+    match platform.platform {
+        Platform::Windows => t(
+            lang,
+            "Enter a hardware ID (for example: PCI\\VEN_8086&DEV_1901 or VEN_10DE)...",
+            "Введіть ID обладнання (наприклад: PCI\\VEN_8086&DEV_1901 або VEN_10DE)...",
+            "Введите ID оборудования (например: PCI\\VEN_8086&DEV_1901 или VEN_10DE)...",
+        )
+        .to_string(),
+        Platform::Linux => t(
+            lang,
+            "Enter a device PCI ID (for example: PCI\\VEN_10DE&DEV_1F95 or 10DE)...",
+            "Введіть PCI-ідентифікатор пристрою (наприклад: PCI\\VEN_10DE&DEV_1F95 або 10DE)...",
+            "Введите PCI-идентификатор устройства (например: PCI\\VEN_10DE&DEV_1F95 или 10DE)...",
+        )
+        .to_string(),
+        _ => t(
+            lang,
+            "Enter a hardware ID...",
+            "Введіть ID обладнання...",
+            "Введите ID оборудования...",
+        )
+        .to_string(),
+    }
+}
+
+fn device_data(dev: &DeviceItem, lang: i32) -> DeviceData {
+    let hardware_id = dev.hardware_ids.first().cloned().unwrap_or_default();
+    let manufacturer = if dev.manufacturer.trim().is_empty() {
+        "—".to_string()
+    } else {
+        dev.manufacturer.clone()
+    };
+    let hardware_label = if hardware_id.is_empty() {
+        t(lang, "No ID", "ID відсутній", "ID отсутствует").to_string()
+    } else {
+        hardware_id
+    };
+    DeviceData {
+        name: dev.name.clone().into(),
+        class_label: dev.class.clone().into(),
+        manufacturer: manufacturer.into(),
+        hardware_id: hardware_label.into(),
+        is_problem: dev.is_problem,
+        status_label: if dev.is_problem {
+            t(lang, "Action needed", "Потрібна дія", "Требуется действие").into()
+        } else {
+            "".into()
+        },
+        has_id: !dev.hardware_ids.is_empty(),
+    }
+}
+
+fn device_matches(dev: &DeviceItem, needle: &str) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    dev.name.to_lowercase().contains(needle)
+        || dev.class.to_lowercase().contains(needle)
+        || dev.manufacturer.to_lowercase().contains(needle)
+        || dev.hardware_ids
+            .iter()
+            .any(|id| id.to_lowercase().contains(needle))
+}
+
+fn driver_data(index: usize, driver: &DriverDetail, lang: i32, platform: &PlatformInfo) -> DriverData {
+    let mut meta = Vec::new();
+    if !driver.version.trim().is_empty() && driver.version.trim() != "n/a" {
+        meta.push(format!(
+            "{}: {}",
+            t(lang, "Version", "Версія", "Версия"),
+            driver.version
+        ));
+    }
+    if !driver.last_updated.trim().is_empty() {
+        meta.push(format!(
+            "{}: {}",
+            t(lang, "Date", "Дата", "Дата"),
+            driver.last_updated
+        ));
+    }
+    if !driver.size_str.trim().is_empty() {
+        meta.push(format!(
+            "{}: {}",
+            t(lang, "Size", "Розмір", "Размер"),
+            driver.size_str
+        ));
+    }
+    let can_install = platform.platform == Platform::Linux && platform.available;
+    let products = if !driver.products.trim().is_empty() {
+        driver.products.clone()
+    } else if platform.platform == Platform::Windows {
+        t(lang, "All Windows versions", "Усі версії Windows", "Все версии Windows").to_string()
+    } else {
+        "Linux".to_string()
+    };
+    let action_label = if can_install {
+        t(lang, "Download", "Завантажити", "Скачать")
+    } else {
+        t(lang, "Download to app", "Завантажити в застосунок", "Скачать в приложение")
+    };
+    DriverData {
+        index: index as i32,
+        title: driver.title.clone().into(),
+        best: index == 0,
+        trust_level: trust_index(driver.trust),
+        trust_label: trust_label(driver.trust, lang).into(),
+        source_label: driver.source.clone().into(),
+        risk_label: risk_label(&driver.risk, lang).into(),
+        risk_level: risk_index(&driver.risk),
+        meta: meta.join(" · ").into(),
+        products: products.into(),
+        classification: driver.classification.clone().into(),
+        has_url: !driver.download_urls.is_empty(),
+        can_install,
+        action_label: action_label.into(),
+    }
+}
+
+fn driver_results_label(count: usize, lang: i32) -> String {
+    match lang {
+        1 => format!("Знайдено драйверів ({count})"),
+        2 => format!("Найдено драйверов ({count})"),
+        _ => format!("Found drivers ({count})"),
+    }
+}
+
+fn driver_error_text(lang: i32, st: &AppState) -> String {
+    if st.driver_not_found {
+        return t(
+            lang,
+            "No drivers found for this Hardware ID.",
+            "Драйверів для цього Hardware ID не знайдено.",
+            "Драйверов для этого Hardware ID не найдено.",
+        )
+        .to_string();
+    }
+    match &st.driver_error_raw {
+        Some(error) => format!(
+            "{}: {error}",
+            t(
+                lang,
+                "Driver search failed",
+                "Помилка під час пошуку драйверів",
+                "Ошибка при поиске драйверов"
+            )
+        ),
+        None => String::new(),
+    }
+}
+
+fn apply_drivers_view(ui: &AppWindow, st: &AppState) {
+    let lang = st.lang;
+    ui.set_driver_subtitle(driver_subtitle(&st.platform, lang).into());
+    ui.set_driver_placeholder(driver_placeholder(&st.platform, lang).into());
+    ui.set_driver_devices_loading(st.driver_devices_loading);
+    let needle = st.driver_device_filter.trim().to_lowercase();
+    let unknown: Vec<DeviceData> = st
+        .driver_devices
+        .iter()
+        .filter(|dev| dev.is_problem)
+        .map(|dev| device_data(dev, lang))
+        .collect();
+    let filtered: Vec<DeviceData> = st
+        .driver_devices
+        .iter()
+        .filter(|dev| device_matches(dev, &needle))
+        .map(|dev| device_data(dev, lang))
+        .collect();
+    ui.set_driver_unknown_count(unknown.len() as i32);
+    ui.set_driver_device_count(st.driver_devices.len() as i32);
+    ui.set_driver_unknown(ModelRc::new(VecModel::from(unknown)));
+    ui.set_driver_devices(ModelRc::new(VecModel::from(filtered)));
+    ui.set_driver_searching(st.driver_searching);
+    ui.set_driver_error(driver_error_text(lang, st).into());
+    ui.set_driver_searched_id(st.driver_searched_id.clone().into());
+    let drivers: Vec<DriverData> = st
+        .driver_results
+        .iter()
+        .enumerate()
+        .map(|(index, driver)| driver_data(index, driver, lang, &st.platform))
+        .collect();
+    ui.set_driver_results_label(driver_results_label(st.driver_results.len(), lang).into());
+    ui.set_driver_results(ModelRc::new(VecModel::from(drivers)));
+    let examples: Vec<slint::SharedString> = st.driver_examples.iter().cloned().map(Into::into).collect();
+    ui.set_driver_examples(ModelRc::new(VecModel::from(examples)));
+}
+
+fn stage_label(stage: &str, lang: i32) -> &'static str {
+    match (stage, lang) {
+        ("resolving", 1) => "Перевіряю актуальну версію пакета…",
+        ("resolving", 2) => "Проверяю актуальную версию пакета…",
+        ("resolving", _) => "Checking the current package version…",
+        ("downloading", 1) => "Завантажую пакет…",
+        ("downloading", 2) => "Загружаю пакет…",
+        ("downloading", _) => "Downloading the package…",
+        ("installing", 1) => "Встановлюю від імені root…",
+        ("installing", 2) => "Устанавливаю от имени root…",
+        ("installing", _) => "Installing as root…",
+        ("terminal", 1) => "Відкриваю термінал для встановлення…",
+        ("terminal", 2) => "Открываю терминал для установки…",
+        ("terminal", _) => "Opening a terminal to install…",
+        (_, 1) => "Виконую…",
+        (_, 2) => "Выполняю…",
+        _ => "Working…",
+    }
+}
+
+fn apply_install_dialog(ui: &AppWindow, st: &AppState) {
+    let lang = st.lang;
+    ui.set_driver_install_phase(st.install_phase);
+    if let Some(plan) = &st.install_plan {
+        ui.set_driver_install_title(plan.title.clone().into());
+        let version = if plan.version.trim().is_empty() {
+            t(lang, "Not specified", "Не вказано", "Не указано").to_string()
+        } else {
+            plan.version.clone()
+        };
+        ui.set_driver_install_version(version.into());
+        ui.set_driver_install_source(plan.source.clone().into());
+        ui.set_driver_install_command(plan.command.clone().into());
+        let note = if plan.downloaded {
+            t(
+                lang,
+                "The file is already downloaded. Exactly it will be installed.",
+                "Файл уже завантажено. Встановлюється саме він.",
+                "Файл уже загружен. Устанавливается именно он.",
+            )
+        } else {
+            t(
+                lang,
+                "The package will be downloaded first, then installed. The command in the log will show the actual path.",
+                "Спершу пакет буде завантажено, потім встановлено. Команда в журналі покаже фактичний шлях.",
+                "Сначала пакет будет загружен, затем установлен. Команда в журнале покажет фактический путь.",
+            )
+        };
+        ui.set_driver_install_note(note.into());
+    } else {
+        ui.set_driver_install_title("".into());
+        ui.set_driver_install_version("".into());
+        ui.set_driver_install_source("".into());
+        ui.set_driver_install_command("".into());
+        ui.set_driver_install_note("".into());
+    }
+    ui.set_driver_install_stage(stage_label(&st.install_stage, lang).into());
+    ui.set_driver_install_log(st.install_log.join("\n").into());
+    ui.set_driver_install_outcome_status(st.install_status.clone().into());
+    ui.set_driver_install_message(st.install_message.clone().into());
+}
+
+fn source_level(source: &str) -> i32 {
+    match source {
+        "pacman" | "Zypper" => 0,
+        "AUR" => 1,
+        "DNF" | "Flatpak" | "Winget" | "Windows Registry" => 2,
+        "Snap" => 3,
+        "APT" => 4,
+        _ => 5,
+    }
+}
+
+fn updates_found_label(count: usize, lang: i32) -> String {
+    match lang {
+        1 => format!("Доступно оновлень: {count}"),
+        2 => format!("Доступно обновлений: {count}"),
+        _ if count == 1 => "1 update available".to_string(),
+        _ => format!("{count} updates available"),
+    }
+}
+
+fn update_data(update: &SoftwareUpdate) -> UpdateData {
+    UpdateData {
+        name: update.name.clone().into(),
+        id: update.id.clone().into(),
+        current_version: update.current_version.clone().into(),
+        available_version: update.available_version.clone().into(),
+        source: update.source.clone().into(),
+        source_level: source_level(&update.source),
+        command: update.update_command.clone().unwrap_or_default().into(),
+    }
+}
+
+fn update_matches(update: &SoftwareUpdate, needle: &str) -> bool {
+    needle.is_empty()
+        || update.name.to_lowercase().contains(needle)
+        || update.id.to_lowercase().contains(needle)
+        || update.source.to_lowercase().contains(needle)
+}
+
+fn apply_updates_view(ui: &AppWindow, st: &AppState) {
+    let lang = st.lang;
+    ui.set_updates_loading(st.updates_loading);
+    ui.set_updates_loaded(st.updates.is_some());
+    ui.set_updates_error(st.updates_error.clone().into());
+    let Some(result) = &st.updates else {
+        ui.set_updates_installed_count("".into());
+        ui.set_updates_available_count("".into());
+        ui.set_updates_sources_label("".into());
+        ui.set_updates_warnings("".into());
+        ui.set_updates_found_label("".into());
+        ui.set_updates_has_any(false);
+        ui.set_updates_has_visible(false);
+        ui.set_updates(ModelRc::new(VecModel::from(Vec::<UpdateData>::new())));
+        return;
+    };
+    let needle = st.updates_filter.trim().to_lowercase();
+    let visible: Vec<UpdateData> = result
+        .updates
+        .iter()
+        .filter(|update| update_matches(update, &needle))
+        .map(update_data)
+        .collect();
+    ui.set_updates_installed_count(result.installed_count.to_string().into());
+    ui.set_updates_available_count(result.updates.len().to_string().into());
+    let sources = if result.sources_checked.is_empty() {
+        "—".to_string()
+    } else {
+        result.sources_checked.join(" · ")
+    };
+    ui.set_updates_sources_label(sources.into());
+    ui.set_updates_warnings(result.warnings.join(" · ").into());
+    ui.set_updates_found_label(updates_found_label(result.updates.len(), lang).into());
+    ui.set_updates_has_any(!result.updates.is_empty());
+    ui.set_updates_has_visible(!visible.is_empty());
+    ui.set_updates(ModelRc::new(VecModel::from(visible)));
+}
+
+fn inventory_filtered<'a>(result: &'a InventoryResult, st: &AppState) -> Vec<&'a InstalledApp> {
+    let needle = st.inventory_filter.trim().to_lowercase();
+    result
+        .apps
+        .iter()
+        .filter(|app| {
+            if st.inventory_source != "all" && app.source != st.inventory_source {
+                return false;
+            }
+            if needle.is_empty() {
+                return true;
+            }
+            [
+                app.name.as_str(),
+                app.id.as_str(),
+                app.version.as_str(),
+                app.source.as_str(),
+                app.publisher.as_deref().unwrap_or(""),
+                app.install_location.as_deref().unwrap_or(""),
+            ]
+            .iter()
+            .any(|value| value.to_lowercase().contains(&needle))
+        })
+        .collect()
+}
+
+fn installed_detail(app: &InstalledApp) -> String {
+    let mut parts = Vec::new();
+    if !app.id.is_empty() && app.id != app.name {
+        parts.push(app.id.clone());
+    }
+    if let Some(publisher) = app.publisher.as_deref().filter(|p| !p.trim().is_empty()) {
+        parts.push(publisher.to_string());
+    }
+    if let Some(location) = app.install_location.as_deref().filter(|l| !l.trim().is_empty()) {
+        parts.push(location.to_string());
+    }
+    parts.join(" · ")
+}
+
+fn installed_data(app: &InstalledApp) -> InstalledData {
+    InstalledData {
+        name: app.name.clone().into(),
+        version: app.version.clone().into(),
+        source: app.source.clone().into(),
+        source_level: source_level(&app.source),
+        detail: installed_detail(app).into(),
+    }
+}
+
+fn apply_inventory_view(ui: &AppWindow, st: &AppState) {
+    let lang = st.lang;
+    ui.set_installed_loading(st.inventory_loading);
+    ui.set_installed_loaded(st.inventory.is_some());
+    ui.set_installed_error(st.inventory_error.clone().into());
+    let Some(result) = &st.inventory else {
+        ui.set_installed_total_count("".into());
+        ui.set_installed_sources_label("".into());
+        ui.set_installed_warnings("".into());
+        ui.set_installed_count_label("".into());
+        ui.set_installed_has_any(false);
+        ui.set_installed_has_visible(false);
+        ui.set_installed_has_more(false);
+        ui.set_installed_apps(ModelRc::new(VecModel::from(Vec::<InstalledData>::new())));
+        ui.set_installed_chips(ModelRc::new(VecModel::from(Vec::<SourceChipData>::new())));
+        return;
+    };
+    let filtered = inventory_filtered(result, st);
+    let visible_count = st.inventory_visible.min(filtered.len());
+    let apps: Vec<InstalledData> = filtered[..visible_count]
+        .iter()
+        .map(|app| installed_data(app))
+        .collect();
+    let mut counts: std::collections::BTreeMap<String, i32> = std::collections::BTreeMap::new();
+    for app in &result.apps {
+        *counts.entry(app.source.clone()).or_insert(0) += 1;
+    }
+    let mut chips = vec![SourceChipData {
+        key: "all".into(),
+        label: t(lang, "All", "Усі", "Все").into(),
+        count: result.apps.len() as i32,
+        active: st.inventory_source == "all",
+    }];
+    for (source, count) in counts {
+        chips.push(SourceChipData {
+            key: source.clone().into(),
+            label: source.clone().into(),
+            count,
+            active: st.inventory_source == source,
+        });
+    }
+    ui.set_installed_total_count(result.apps.len().to_string().into());
+    let sources = if result.sources_checked.is_empty() {
+        "—".to_string()
+    } else {
+        result.sources_checked.join(" · ")
+    };
+    ui.set_installed_sources_label(sources.into());
+    ui.set_installed_warnings(result.warnings.join(" · ").into());
+    let count_label = match lang {
+        1 => format!("Показано {} із {}", apps.len(), filtered.len()),
+        2 => format!("Показано {} из {}", apps.len(), filtered.len()),
+        _ => format!("Showing {} of {}", apps.len(), filtered.len()),
+    };
+    ui.set_installed_count_label(count_label.into());
+    ui.set_installed_has_any(!result.apps.is_empty());
+    ui.set_installed_has_visible(!filtered.is_empty());
+    ui.set_installed_has_more(filtered.len() > visible_count);
+    ui.set_installed_apps(ModelRc::new(VecModel::from(apps)));
+    ui.set_installed_chips(ModelRc::new(VecModel::from(chips)));
+}
+
+fn category_label(category: &str, lang: i32) -> String {
+    match category {
+        "app" => t(lang, "Apps", "Програми", "Программы").to_string(),
+        "document" => t(lang, "Documents", "Документи", "Документы").to_string(),
+        "video" | "audio" | "image" | "media" => t(lang, "Media", "Медіа", "Медиа").to_string(),
+        "archive" | "other" => t(lang, "Archives", "Архіви", "Архивы").to_string(),
+        other => other.to_string(),
+    }
+}
+
+fn history_detail(entry: &SearchHistoryEntry, lang: i32) -> String {
+    let mut parts = Vec::new();
+    if let Some(category) = entry.category.as_deref().filter(|c| !c.trim().is_empty()) {
+        parts.push(category_label(category, lang));
+    }
+    let count = entry.result_count.max(0);
+    let results = match lang {
+        1 if count == 1 => "1 результат".to_string(),
+        1 => format!("{count} результатів"),
+        2 if count == 1 => "1 результат".to_string(),
+        2 => format!("{count} результатов"),
+        _ if count == 1 => "1 result".to_string(),
+        _ => format!("{count} results"),
+    };
+    parts.push(results);
+    parts.push(entry.created_at.format("%Y-%m-%d %H:%M").to_string());
+    parts.join(" · ")
+}
+
+fn apply_history_view(ui: &AppWindow, st: &AppState) {
+    let entries: Vec<HistoryData> = st
+        .history
+        .iter()
+        .map(|entry| HistoryData {
+            query: entry.query.clone().into(),
+            detail: history_detail(entry, st.lang).into(),
+        })
+        .collect();
+    ui.set_history_loading(st.history_loading);
+    ui.set_history_loaded(st.history_loaded);
+    ui.set_history_has_entries(!entries.is_empty());
+    ui.set_history_entries(ModelRc::new(VecModel::from(entries)));
+}
+
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            if let (Some(high), Some(low)) = (hex_value(bytes[index + 1]), hex_value(bytes[index + 2])) {
+                out.push((high << 4) | low);
+                index += 3;
+                continue;
+            }
+        }
+        out.push(bytes[index]);
+        index += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex_value(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn driver_file_name(driver: &DriverDetail, platform: &PlatformInfo) -> String {
+    let url = driver.download_urls.first().map(String::as_str).unwrap_or("");
+    let raw = url.rsplit('/').next().unwrap_or("").split('?').next().unwrap_or("");
+    let base = percent_decode(raw);
+    if base.contains('.') && !base.is_empty() {
+        return base;
+    }
+    if platform.platform == Platform::Windows {
+        format!("{}.cab", driver.title)
+    } else if driver.title.trim().is_empty() {
+        "driver-package".to_string()
+    } else {
+        driver.title.clone()
+    }
+}
+
+fn copy_to_clipboard(text: &str) -> Result<(), String> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    #[cfg(target_os = "linux")]
+    let candidates: &[(&str, &[&str])] = &[
+        ("wl-copy", &[]),
+        ("xclip", &["-selection", "clipboard"]),
+        ("xsel", &["--clipboard", "--input"]),
+    ];
+    #[cfg(target_os = "windows")]
+    let candidates: &[(&str, &[&str])] = &[("cmd", &["/C", "clip"])];
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    let candidates: &[(&str, &[&str])] = &[];
+    for (program, args) in candidates {
+        let child = Command::new(program)
+            .args(*args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+        let Ok(mut child) = child else { continue };
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(text.as_bytes());
+        }
+        if child.wait().map(|status| status.success()).unwrap_or(false) {
+            return Ok(());
+        }
+    }
+    Err("no clipboard tool was found (install wl-clipboard, xclip or xsel)".to_string())
+}
+
+fn refresh_driver_devices(ui_weak: slint::Weak<AppWindow>, state: SharedState) {
+    let rt = {
+        let mut st = state.lock().unwrap();
+        if st.driver_devices_loading {
+            return;
+        }
+        st.driver_devices_loading = true;
+        if let Some(ui) = ui_weak.upgrade() {
+            apply_drivers_view(&ui, &st);
+        }
+        st.rt.clone()
+    };
+    rt.spawn(async move {
+        let devices = tokio::task::spawn_blocking(lumen_core::device::enumerate)
+            .await
+            .unwrap_or_default();
+        let _ = slint::invoke_from_event_loop(move || {
+            let mut st = state.lock().unwrap();
+            st.driver_devices = devices;
+            st.driver_devices_loaded = true;
+            st.driver_devices_loading = false;
+            if let Some(ui) = ui_weak.upgrade() {
+                apply_drivers_view(&ui, &st);
+            }
+        });
+    });
+}
+
+fn start_driver_search(ui_weak: slint::Weak<AppWindow>, state: SharedState, query: String) {
+    let target = query.trim().to_string();
+    if target.is_empty() {
+        return;
+    }
+    let (generation, rt) = {
+        let mut st = state.lock().unwrap();
+        st.driver_seq += 1;
+        st.driver_query = target.clone();
+        st.driver_searched_id = target.clone();
+        st.driver_searching = true;
+        st.driver_error_raw = None;
+        st.driver_not_found = false;
+        st.driver_results.clear();
+        if let Some(ui) = ui_weak.upgrade() {
+            ui.set_driver_query(target.clone().into());
+            apply_drivers_view(&ui, &st);
+        }
+        (st.driver_seq, st.rt.clone())
+    };
+    rt.spawn(async move {
+        let result = lumen_core::search_drivers(target).await;
+        let _ = slint::invoke_from_event_loop(move || {
+            let mut st = state.lock().unwrap();
+            if st.driver_seq != generation {
+                return;
+            }
+            st.driver_searching = false;
+            match result {
+                Ok(drivers) => {
+                    if drivers.is_empty() {
+                        st.driver_not_found = true;
+                    } else {
+                        st.driver_results = drivers;
+                    }
+                }
+                Err(error) => {
+                    st.driver_error_raw = Some(error);
+                }
+            }
+            if let Some(ui) = ui_weak.upgrade() {
+                apply_drivers_view(&ui, &st);
+            }
+        });
+    });
+}
+
+fn refresh_updates(ui_weak: slint::Weak<AppWindow>, state: SharedState) {
+    let rt = {
+        let mut st = state.lock().unwrap();
+        if st.updates_loading {
+            return;
+        }
+        st.updates_loading = true;
+        st.updates_error.clear();
+        if let Some(ui) = ui_weak.upgrade() {
+            apply_updates_view(&ui, &st);
+        }
+        st.rt.clone()
+    };
+    rt.spawn(async move {
+        let result = lumen_core::updates::check_software_updates().await;
+        let _ = slint::invoke_from_event_loop(move || {
+            let mut st = state.lock().unwrap();
+            st.updates_loading = false;
+            st.updates = Some(result);
+            if let Some(ui) = ui_weak.upgrade() {
+                apply_updates_view(&ui, &st);
+            }
+        });
+    });
+}
+
+fn refresh_inventory(ui_weak: slint::Weak<AppWindow>, state: SharedState) {
+    let rt = {
+        let mut st = state.lock().unwrap();
+        if st.inventory_loading {
+            return;
+        }
+        st.inventory_loading = true;
+        st.inventory_error.clear();
+        if let Some(ui) = ui_weak.upgrade() {
+            apply_inventory_view(&ui, &st);
+        }
+        st.rt.clone()
+    };
+    rt.spawn(async move {
+        let result = lumen_core::inventory::get_software_inventory().await;
+        let _ = slint::invoke_from_event_loop(move || {
+            let mut st = state.lock().unwrap();
+            st.inventory_loading = false;
+            st.inventory_source = "all".to_string();
+            st.inventory_visible = 100;
+            st.inventory = Some(result);
+            if let Some(ui) = ui_weak.upgrade() {
+                apply_inventory_view(&ui, &st);
+            }
+        });
+    });
+}
+
+fn refresh_history(ui_weak: slint::Weak<AppWindow>, state: SharedState) {
+    let (core, rt) = {
+        let mut st = state.lock().unwrap();
+        if st.history_loading {
+            return;
+        }
+        st.history_loading = true;
+        if let Some(ui) = ui_weak.upgrade() {
+            apply_history_view(&ui, &st);
+        }
+        (st.core.clone(), st.rt.clone())
+    };
+    rt.spawn(async move {
+        let entries = core.db.get_search_history(100).await.unwrap_or_default();
+        let _ = slint::invoke_from_event_loop(move || {
+            let mut st = state.lock().unwrap();
+            st.history_loading = false;
+            st.history_loaded = true;
+            st.history = entries;
+            if let Some(ui) = ui_weak.upgrade() {
+                apply_history_view(&ui, &st);
+            }
+        });
+    });
+}
+
+fn clear_history(ui_weak: slint::Weak<AppWindow>, state: SharedState) {
+    let (core, rt, lang) = {
+        let st = state.lock().unwrap();
+        (st.core.clone(), st.rt.clone(), st.lang)
+    };
+    rt.spawn(async move {
+        let result = core.db.clear_search_history().await;
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let toast = {
+                let mut st = state.lock().unwrap();
+                match &result {
+                    Ok(()) => {
+                        st.history.clear();
+                        st.history_loaded = true;
+                        Some(match lang {
+                            1 => "Історію очищено".to_string(),
+                            2 => "История очищена".to_string(),
+                            _ => "History cleared".to_string(),
+                        })
+                    }
+                    Err(error) => Some(format!(
+                        "{}: {error}",
+                        t(lang, "Could not clear history", "Не вдалося очистити історію", "Не удалось очистить историю")
+                    )),
+                }
+            };
+            {
+                let st = state.lock().unwrap();
+                apply_history_view(&ui, &st);
+            }
+            if let Some(message) = toast {
+                show_toast_weak(&ui.as_weak(), &state, message);
+            }
+        });
+    });
+}
+
+fn handle_driver_download(ui: &AppWindow, state: &SharedState, index: i32) {
+    let (driver, platform, core, rt, save_dir, searched_id) = {
+        let st = state.lock().unwrap();
+        let Some(driver) = st.driver_results.get(index.max(0) as usize).cloned() else {
+            return;
+        };
+        (
+            driver,
+            st.platform.clone(),
+            st.core.clone(),
+            st.rt.clone(),
+            st.download_dir.clone(),
+            st.driver_searched_id.clone(),
+        )
+    };
+    let Some(url) = driver.download_urls.first().cloned() else { return };
+    let file_name = driver_file_name(&driver, &platform);
+    let hardware_id = if platform.platform == Platform::Linux && platform.available {
+        Some(if driver.hardware_id.trim().is_empty() {
+            searched_id
+        } else {
+            driver.hardware_id.clone()
+        })
+    } else {
+        None
+    };
+    let ui_weak = ui.as_weak();
+    let shared = state.clone();
+    rt.spawn(async move {
+        let outcome = lumen_core::downloader::start_download(
+            &core.downloads,
+            url,
+            file_name.clone(),
+            Some(save_dir),
+            None,
+            hardware_id,
+        )
+        .await;
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            match outcome {
+                Ok(task) => {
+                    {
+                        let mut st = shared.lock().unwrap();
+                        if !st.downloads.iter().any(|t| t.id == task.id) {
+                            st.downloads.insert(0, task);
+                        }
+                        refresh_downloads(&ui, &st);
+                    }
+                    let lang = shared.lock().unwrap().lang;
+                    let message = match lang {
+                        1 => format!("Завантаження: {file_name}"),
+                        2 => format!("Загрузка: {file_name}"),
+                        _ => format!("Downloading {file_name}"),
+                    };
+                    show_toast_weak(&ui.as_weak(), &shared, message);
+                }
+                Err(error) => show_toast_weak(&ui.as_weak(), &shared, error),
+            }
+        });
+    });
+}
+
+fn request_driver_install(ui: &AppWindow, state: &SharedState, index: i32) {
+    let (hardware_id, core, rt) = {
+        let mut st = state.lock().unwrap();
+        let Some(driver) = st.driver_results.get(index.max(0) as usize).cloned() else {
+            return;
+        };
+        if st.install_phase == 1 || st.install_phase == 4 {
+            return;
+        }
+        let hardware_id = if !driver.hardware_id.trim().is_empty() {
+            driver.hardware_id.clone()
+        } else {
+            st.driver_searched_id.clone()
+        };
+        if hardware_id.trim().is_empty() {
+            return;
+        }
+        st.install_phase = 4;
+        st.install_plan = None;
+        st.install_hardware_id = hardware_id.clone();
+        st.install_stage.clear();
+        st.install_log.clear();
+        st.install_status.clear();
+        st.install_message.clear();
+        apply_install_dialog(ui, &st);
+        ui.set_driver_install_rendered(true);
+        ui.set_driver_install_open(true);
+        (hardware_id, st.core.clone(), st.rt.clone())
+    };
+    let ui_weak = ui.as_weak();
+    let shared = state.clone();
+    rt.spawn(async move {
+        let result = lumen_core::installer::prepare(&core.downloads, &hardware_id).await;
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let mut st = shared.lock().unwrap();
+            match result {
+                Ok(plan) => {
+                    st.install_plan = Some(plan);
+                    st.install_phase = 0;
+                }
+                Err(error) => {
+                    st.install_phase = 3;
+                    st.install_status = "failed".to_string();
+                    st.install_message = error;
+                }
+            }
+            apply_install_dialog(&ui, &st);
+        });
+    });
+}
+
+fn confirm_driver_install(ui: &AppWindow, state: &SharedState) {
+    let (plan, core, rt) = {
+        let mut st = state.lock().unwrap();
+        if st.install_phase != 0 {
+            return;
+        }
+        let Some(plan) = st.install_plan.clone() else { return };
+        st.install_phase = 1;
+        st.install_stage.clear();
+        st.install_log.clear();
+        st.install_status.clear();
+        st.install_message.clear();
+        apply_install_dialog(ui, &st);
+        (plan, st.core.clone(), st.rt.clone())
+    };
+    let ui_weak = ui.as_weak();
+    let shared = state.clone();
+    rt.spawn(async move {
+        let result = lumen_core::installer::install(&core.downloads, &plan.hardware_id, &plan.url).await;
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let (lang, installed) = {
+                let mut st = shared.lock().unwrap();
+                let lang = st.lang;
+                match result {
+                    Ok(outcome) => {
+                        st.install_phase = 2;
+                        st.install_status = outcome.status.clone();
+                        st.install_message = outcome.message.clone();
+                    }
+                    Err(error) => {
+                        st.install_phase = 3;
+                        st.install_status = "failed".to_string();
+                        st.install_message = error;
+                    }
+                }
+                let installed = st.install_phase == 2 && st.install_status == "installed";
+                apply_install_dialog(&ui, &st);
+                (lang, installed)
+            };
+            if installed {
+                let message = match lang {
+                    1 => "Драйвер встановлено. Перезавантажте систему.",
+                    2 => "Драйвер установлен. Перезагрузите систему.",
+                    _ => "Driver installed. Reboot the system.",
+                };
+                show_toast_weak(&ui.as_weak(), &shared, message.to_string());
+            }
+        });
+    });
+}
+
+fn handle_view_changed(ui: &AppWindow, state: &SharedState, view: i32) {
+    let ui_weak = ui.as_weak();
+    match view {
+        2 => {
+            let needs_devices = {
+                let st = state.lock().unwrap();
+                apply_drivers_view(ui, &st);
+                !st.driver_devices_loaded && !st.driver_devices_loading
+            };
+            if needs_devices {
+                refresh_driver_devices(ui_weak, state.clone());
+            }
+        }
+        3 => {
+            let needs_updates = {
+                let st = state.lock().unwrap();
+                apply_updates_view(ui, &st);
+                st.updates.is_none() && !st.updates_loading
+            };
+            if needs_updates {
+                refresh_updates(ui_weak, state.clone());
+            }
+        }
+        4 => {
+            let needs_inventory = {
+                let st = state.lock().unwrap();
+                apply_inventory_view(ui, &st);
+                st.inventory.is_none() && !st.inventory_loading
+            };
+            if needs_inventory {
+                refresh_inventory(ui_weak, state.clone());
+            }
+        }
+        5 => {
+            refresh_history(ui_weak, state.clone());
+        }
+        _ => {}
     }
 }
 
@@ -1781,6 +3130,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok::<_, String>((core, downloads, torrents))
     })?;
 
+    let platform = lumen_core::device::platform_info();
+    let driver_examples = driver_examples_for(&platform);
     let state: SharedState = Arc::new(Mutex::new(AppState {
         core,
         rt: rt_handle,
@@ -1802,6 +3153,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pending_toast: None,
         selected_download: None,
         selected_torrent: None,
+        platform,
+        driver_tab: 0,
+        driver_query: String::new(),
+        driver_examples,
+        driver_devices: Vec::new(),
+        driver_devices_loaded: false,
+        driver_devices_loading: false,
+        driver_device_filter: String::new(),
+        driver_results: Vec::new(),
+        driver_searched_id: String::new(),
+        driver_searching: false,
+        driver_error_raw: None,
+        driver_not_found: false,
+        driver_seq: 0,
+        install_phase: 0,
+        install_plan: None,
+        install_hardware_id: String::new(),
+        install_stage: String::new(),
+        install_log: Vec::new(),
+        install_status: String::new(),
+        install_message: String::new(),
+        updates: None,
+        updates_loading: false,
+        updates_error: String::new(),
+        updates_filter: String::new(),
+        inventory: None,
+        inventory_loading: false,
+        inventory_error: String::new(),
+        inventory_filter: String::new(),
+        inventory_source: "all".to_string(),
+        inventory_visible: 100,
+        history: Vec::new(),
+        history_loaded: false,
+        history_loading: false,
     }));
     *state_slot.lock().unwrap() = Some(state.clone());
 
@@ -1812,7 +3197,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     app.set_app_version(env!("CARGO_PKG_VERSION").into());
     app.set_download_dir(state.lock().unwrap().download_dir.clone().into());
-    app.set_platform_label(lumen_core::device::platform_info().platform_label.into());
+    app.set_platform_label(state.lock().unwrap().platform.platform_label.clone().into());
+    {
+        let st = state.lock().unwrap();
+        apply_drivers_view(&app, &st);
+        apply_install_dialog(&app, &st);
+        apply_updates_view(&app, &st);
+        apply_inventory_view(&app, &st);
+        apply_history_view(&app, &st);
+    }
 
     // QA/screenshot helpers; normal launches use the persisted/default state.
     if let Ok(view) = std::env::var("LUMEN_VIEW") {
@@ -1826,6 +3219,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     wire(&app, &state);
+
+    handle_view_changed(&app, &state, app.get_current_view());
 
     if let Ok(query) = std::env::var("LUMEN_QA_QUERY") {
         if !query.is_empty() {
@@ -1911,6 +3306,190 @@ mod tests {
         assert_eq!(rating_stars(0), "☆☆☆☆☆");
         assert_eq!(rating_stars(3), "★★★☆☆");
         assert_eq!(rating_stars(9), "★★★★★");
+    }
+
+    fn platform(platform: Platform, label: &str) -> PlatformInfo {
+        PlatformInfo {
+            platform,
+            platform_label: label.to_string(),
+            family: lumen_core::device::DistroFamily::Arch,
+            driver_source: "Arch Linux packages".to_string(),
+            install_command: "sudo pacman -U <file>".to_string(),
+            available: true,
+        }
+    }
+
+    fn driver_fixture(title: &str, urls: &[&str]) -> DriverDetail {
+        DriverDetail {
+            id: "drv-1".into(),
+            title: title.into(),
+            products: "Linux".into(),
+            classification: "kernel module".into(),
+            last_updated: "2026-12-01".into(),
+            version: "580.1".into(),
+            size_str: "2.0 MB".into(),
+            size_bytes: Some(2_000_000),
+            download_urls: urls.iter().map(|u| u.to_string()).collect(),
+            hardware_id: "PCI\\VEN_10DE&DEV_1F95".into(),
+            score: 9.5,
+            source: "Arch Linux packages".into(),
+            trust: TrustLevel::Official,
+            risk: "safe".into(),
+            install_command: "sudo pacman -U <file>".into(),
+        }
+    }
+
+    fn device_fixture(name: &str, hw_ids: &[&str], problem: bool) -> DeviceItem {
+        DeviceItem {
+            name: name.into(),
+            class: "Display".into(),
+            hardware_ids: hw_ids.iter().map(|s| s.to_string()).collect(),
+            manufacturer: "NVIDIA".into(),
+            is_problem: problem,
+            status: "".into(),
+            driver_version: "".into(),
+        }
+    }
+
+    #[test]
+    fn source_levels_match_react_colors() {
+        assert_eq!(source_level("pacman"), 0);
+        assert_eq!(source_level("Zypper"), 0);
+        assert_eq!(source_level("AUR"), 1);
+        assert_eq!(source_level("DNF"), 2);
+        assert_eq!(source_level("Flatpak"), 2);
+        assert_eq!(source_level("Winget"), 2);
+        assert_eq!(source_level("Snap"), 3);
+        assert_eq!(source_level("APT"), 4);
+        assert_eq!(source_level("Unknown"), 5);
+    }
+
+    #[test]
+    fn driver_platform_copy_and_examples() {
+        let linux = platform(Platform::Linux, "Linux");
+        let windows = platform(Platform::Windows, "Windows");
+        assert!(driver_subtitle(&linux, 0).contains("Arch Linux packages"));
+        assert!(driver_subtitle(&linux, 1).contains("Arch Linux packages"));
+        assert_eq!(driver_examples_for(&windows).len(), 3);
+        assert_eq!(
+            driver_examples_for(&linux),
+            vec!["PCI\\VEN_10DE&DEV_1F95".to_string(), "10DE".to_string()]
+        );
+        assert!(driver_placeholder(&linux, 2).contains("10DE"));
+        let mac = platform(Platform::Macos, "macOS");
+        assert!(driver_subtitle(&mac, 0).contains("macOS"));
+        assert!(driver_examples_for(&mac).is_empty());
+    }
+
+    #[test]
+    fn driver_filename_mirrors_react_rules() {
+        let linux = platform(Platform::Linux, "Linux");
+        let windows = platform(Platform::Windows, "Windows");
+        let with_dot = driver_fixture(
+            "NVIDIA",
+            &["https://cdn.example/nvidia-580.1.pkg.tar.zst?token=1"],
+        );
+        assert_eq!(driver_file_name(&with_dot, &linux), "nvidia-580.1.pkg.tar.zst");
+        let encoded = driver_fixture("Some Driver", &["https://cdn.example/Some%20Driver.deb"]);
+        assert_eq!(driver_file_name(&encoded, &linux), "Some Driver.deb");
+        let bare = driver_fixture("NVIDIA Driver", &["https://cdn.example/download"]);
+        assert_eq!(driver_file_name(&bare, &linux), "NVIDIA Driver");
+        assert_eq!(driver_file_name(&bare, &windows), "NVIDIA Driver.cab");
+        assert_eq!(percent_decode("a%2Fb%zz%"), "a/b%zz%");
+    }
+
+    #[test]
+    fn update_and_history_labels_are_localized() {
+        assert_eq!(updates_found_label(1, 0), "1 update available");
+        assert_eq!(updates_found_label(3, 0), "3 updates available");
+        assert_eq!(updates_found_label(3, 1), "Доступно оновлень: 3");
+        assert_eq!(updates_found_label(2, 2), "Доступно обновлений: 2");
+
+        use chrono::{TimeZone, Utc};
+        let entry = SearchHistoryEntry {
+            id: 1,
+            query: "7zip".into(),
+            category: Some("app".into()),
+            result_count: 4,
+            created_at: Utc.with_ymd_and_hms(2026, 12, 21, 14, 30, 0).unwrap(),
+        };
+        assert_eq!(
+            history_detail(&entry, 0),
+            "Apps · 4 results · 2026-12-21 14:30"
+        );
+        assert_eq!(
+            history_detail(&entry, 1),
+            "Програми · 4 результатів · 2026-12-21 14:30"
+        );
+        let one = SearchHistoryEntry {
+            result_count: 1,
+            category: Some("document".into()),
+            ..entry.clone()
+        };
+        assert!(history_detail(&one, 0).starts_with("Documents · 1 result · "));
+        assert!(history_detail(&one, 2).contains("1 результат"));
+    }
+
+    #[test]
+    fn device_and_driver_models_localize() {
+        let dev = device_fixture("GeForce RTX", &["PCI\\VEN_10DE&DEV_1F95"], true);
+        assert!(device_matches(&dev, "geforce"));
+        assert!(device_matches(&dev, "display"));
+        assert!(device_matches(&dev, "10de"));
+        assert!(!device_matches(&dev, "intel"));
+        let problem = device_data(&dev, 1);
+        assert!(problem.is_problem);
+        assert_eq!(problem.status_label.as_str(), "Потрібна дія");
+        assert_eq!(problem.hardware_id.as_str(), "PCI\\VEN_10DE&DEV_1F95");
+        let no_id = device_fixture("Unknown", &[], false);
+        let data = device_data(&no_id, 0);
+        assert!(!data.has_id);
+        assert_eq!(data.hardware_id.as_str(), "No ID");
+        assert_eq!(data.status_label.as_str(), "");
+
+        let linux = platform(Platform::Linux, "Linux");
+        let drv = driver_fixture("NVIDIA", &["https://cdn.example/nvidia.pkg.tar.zst"]);
+        let data = driver_data(0, &drv, 0, &linux);
+        assert!(data.best);
+        assert!(data.can_install);
+        assert_eq!(
+            data.meta.as_str(),
+            "Version: 580.1 · Date: 2026-12-01 · Size: 2.0 MB"
+        );
+        assert_eq!(data.action_label.as_str(), "Download");
+        let windows = platform(Platform::Windows, "Windows");
+        let data = driver_data(1, &drv, 2, &windows);
+        assert!(!data.best);
+        assert!(!data.can_install);
+        assert_eq!(data.action_label.as_str(), "Скачать в приложение");
+        assert_eq!(data.risk_label.as_str(), "Нет известных предупреждений");
+    }
+
+    #[test]
+    fn update_filter_and_stage_labels() {
+        let update = SoftwareUpdate {
+            name: "vlc".into(),
+            id: "vlc".into(),
+            current_version: "3.0.20".into(),
+            available_version: "3.0.21".into(),
+            source: "pacman".into(),
+            update_command: Some("sudo pacman -S vlc".into()),
+        };
+        assert!(update_matches(&update, ""));
+        assert!(update_matches(&update, "vlc"));
+        assert!(update_matches(&update, "pacman"));
+        assert!(!update_matches(&update, "firefox"));
+        assert_eq!(update_data(&update).source_level, 0);
+        assert_eq!(update_data(&update).command.as_str(), "sudo pacman -S vlc");
+        assert_eq!(
+            stage_label("resolving", 0),
+            "Checking the current package version…"
+        );
+        assert_eq!(
+            stage_label("terminal", 1),
+            "Відкриваю термінал для встановлення…"
+        );
+        assert_eq!(stage_label("", 0), "Working…");
     }
 
     #[test]

@@ -17,6 +17,9 @@ lumen-core = { path = "../lumen-core" }
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 dirs = "6"
 
+[dev-dependencies]
+chrono = { version = "0.4", features = ["serde"] }
+
 [build-dependencies]
 slint-build = "1.19"
 
