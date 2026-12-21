@@ -194,6 +194,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(target_os = "windows"))]
     fn file_uri_percent_encodes_spaces_and_unicode() {
         let uri = file_uri(Path::new("/tmp/My Files/тест.zip")).unwrap();
         assert_eq!(
