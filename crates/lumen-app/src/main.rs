@@ -1,5 +1,7 @@
 slint::include_modules!();
 
+mod native;
+
 use lumen_core::db::SearchHistoryEntry;
 use lumen_core::device::{DeviceItem, Platform, PlatformInfo};
 use lumen_core::events::{DriverLogEvent, DriverStatusEvent, EventSink};
@@ -76,8 +78,20 @@ impl EventSink for UiEvents {
                         }
                     };
                     st.pending_toast = Some(message);
+                    let (notify_title, notify_body) = if task.status == "completed" {
+                        (
+                            t(lang, "Download complete", "Завантаження завершено", "Загрузка завершена"),
+                            task.title.clone(),
+                        )
+                    } else {
+                        (
+                            t(lang, "Download failed", "Помилка завантаження", "Ошибка загрузки"),
+                            task.title.clone(),
+                        )
+                    };
+                    native::notify(notify_title, &notify_body);
                     if task.status == "completed" && st.settings.auto_open_downloads {
-                        open_folder_detached(&st.download_dir);
+                        let _ = native::open_download_folder(std::path::Path::new(&st.download_dir));
                     }
                 }
             }
@@ -122,6 +136,18 @@ impl EventSink for UiEvents {
                         }
                     };
                     st.pending_toast = Some(message);
+                    let (notify_title, notify_body) = if task.status == "completed" {
+                        (
+                            t(lang, "Torrent complete", "Торрент завершено", "Торрент завершён"),
+                            task.name.clone(),
+                        )
+                    } else {
+                        (
+                            t(lang, "Torrent failed", "Помилка торрента", "Ошибка торрента"),
+                            task.name.clone(),
+                        )
+                    };
+                    native::notify(notify_title, &notify_body);
                 }
             }
         }
@@ -1295,7 +1321,10 @@ fn handle_source_action(ui: &AppWindow, state: &SharedState, index: i32) {
     });
 }
 
-fn wire(ui: &AppWindow, state: &SharedState) {
+fn wire(ui: &AppWindow, state: &SharedState, tray: &slint::Weak<LumenTray>) {
+    ui.on_quit_requested(|| {
+        let _ = slint::quit_event_loop();
+    });
     // Debounced live search on typing.
     {
         let ui_weak = ui.as_weak();
@@ -1384,11 +1413,15 @@ fn wire(ui: &AppWindow, state: &SharedState) {
     {
         let ui_weak = ui.as_weak();
         let state = state.clone();
+        let tray_weak = tray.clone();
         ui.on_lang_changed(move |lang| {
             let Some(ui) = ui_weak.upgrade() else { return };
             let mut st = state.lock().unwrap();
             st.lang = lang;
             st.settings.language = AppSettings::language_code(lang).to_string();
+            if let Some(tray) = tray_weak.upgrade() {
+                tray.set_lang(lang);
+            }
             let core = st.core.clone();
             let rt = st.rt.clone();
             let code = lang_code(lang).to_string();
@@ -1541,19 +1574,37 @@ fn wire(ui: &AppWindow, state: &SharedState) {
         let ui_weak = ui.as_weak();
         let state = state.clone();
         ui.on_show_download(move |id| {
-            let path = {
-                let st = state.lock().unwrap();
-                st.downloads
-                    .iter()
-                    .find(|task| task.id == id.as_str())
-                    .map(|task| task.path.clone())
-            };
+            let path = download_path(&state, id.as_str());
             let Some(path) = path else { return };
             let ui = ui_weak.upgrade();
             if let Some(ui) = ui {
-                // Stage 7 replaces this with a native file-manager reveal.
-                let opened = open_in_file_manager(&path);
-                if let Err(error) = opened {
+                if let Err(error) = native::reveal_path(std::path::Path::new(&path)) {
+                    show_toast_weak(&ui.as_weak(), &state, error);
+                }
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_open_download(move |id| {
+            let path = download_path(&state, id.as_str());
+            let Some(path) = path else { return };
+            let ui = ui_weak.upgrade();
+            if let Some(ui) = ui {
+                if let Err(error) = native::open_path(std::path::Path::new(&path)) {
+                    show_toast_weak(&ui.as_weak(), &state, error);
+                }
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_open_downloads_folder(move || {
+            let dir = effective_download_dir(&state.lock().unwrap().settings);
+            if let Some(ui) = ui_weak.upgrade() {
+                if let Err(error) = native::open_download_folder(std::path::Path::new(&dir)) {
                     show_toast_weak(&ui.as_weak(), &state, error);
                 }
             }
@@ -2050,6 +2101,62 @@ fn wire(ui: &AppWindow, state: &SharedState) {
     {
         let ui_weak = ui.as_weak();
         let state = state.clone();
+        ui.on_settings_open_dir(move || {
+            let dir = {
+                let st = state.lock().unwrap();
+                let draft = st.settings_draft_dir.trim();
+                if draft.is_empty() {
+                    effective_download_dir(&st.settings)
+                } else {
+                    draft.to_string()
+                }
+            };
+            if let Some(ui) = ui_weak.upgrade() {
+                if let Err(error) = native::open_download_folder(std::path::Path::new(&dir)) {
+                    show_toast_weak(&ui.as_weak(), &state, error);
+                }
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_settings_browse_dir(move || {
+            let (rt, lang, start) = {
+                let st = state.lock().unwrap();
+                let draft = st.settings_draft_dir.trim();
+                let start = if draft.is_empty() {
+                    effective_download_dir(&st.settings)
+                } else {
+                    draft.to_string()
+                };
+                (st.rt.clone(), st.lang, start)
+            };
+            let ui_weak = ui_weak.clone();
+            let shared = state.clone();
+            rt.spawn(async move {
+                let title = match lang {
+                    1 => "Виберіть теку завантажень",
+                    2 => "Выберите папку загрузок",
+                    _ => "Choose download folder",
+                };
+                let picked = native::pick_folder(std::path::Path::new(&start), title).await;
+                let Some(path) = picked else { return };
+                let dir = path.to_string_lossy().to_string();
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = ui_weak.upgrade() else { return };
+                    {
+                        let mut st = shared.lock().unwrap();
+                        st.settings_draft_dir = dir.clone();
+                        apply_settings_view(&ui, &st);
+                    }
+                });
+            });
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
         ui.on_update_install(move || {
             let Some(ui) = ui_weak.upgrade() else { return };
             install_update(&ui, &state);
@@ -2070,42 +2177,22 @@ fn wire(ui: &AppWindow, state: &SharedState) {
     }
 }
 
-/// Reveal a finished file in the system file manager. Stage 7 will replace this
-/// small helper with a cross-platform native implementation.
-fn open_in_file_manager(path: &str) -> Result<(), String> {
-    #[cfg(target_os = "linux")]
-    {
-        let target = if path.is_empty() {
-            return Err("File path is unknown".to_string());
-        } else {
-            std::path::PathBuf::from(path)
-        };
-        let program = if target.is_file() {
-            "xdg-open"
-        } else {
-            "xdg-open"
-        };
-        let argument = if target.is_file() {
-            target
-                .parent()
-                .map(|p| p.to_path_buf())
-                .unwrap_or(target)
-        } else {
-            target
-        };
-        std::process::Command::new(program)
-            .arg(argument)
-            .spawn()
-            .map(|_| ())
-            .map_err(|e| format!("Could not open folder: {e}"))
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = path;
-        Err("Reveal in file manager is not available yet on this platform.".to_string())
-    }
+fn download_path(state: &SharedState, id: &str) -> Option<String> {
+    let st = state.lock().unwrap();
+    st.downloads
+        .iter()
+        .find(|task| task.id == id)
+        .map(|task| task.path.clone())
 }
 
+fn effective_download_dir(settings: &AppSettings) -> String {
+    let dir = settings.download_dir.trim();
+    if dir.is_empty() {
+        lumen_core::downloader::default_download_dir()
+    } else {
+        dir.to_string()
+    }
+}
 
 // ── Stage 5: drivers, updates, inventory, history ─────────────────────────
 
@@ -3137,29 +3224,6 @@ fn handle_view_changed(ui: &AppWindow, state: &SharedState, view: i32) {
 
 // ── Stage 6: settings and auto-update ─────────────────────────────────────
 
-fn open_folder_detached(path: &str) {
-    let path = if path.trim().is_empty() {
-        lumen_core::downloader::default_download_dir()
-    } else {
-        path.to_string()
-    };
-    #[cfg(target_os = "linux")]
-    let _ = std::process::Command::new("xdg-open").arg(path).spawn();
-    #[cfg(target_os = "windows")]
-    let _ = std::process::Command::new("explorer").arg(path).spawn();
-    #[cfg(target_os = "macos")]
-    let _ = std::process::Command::new("open").arg(path).spawn();
-}
-
-fn effective_download_dir(settings: &AppSettings) -> String {
-    let dir = settings.download_dir.trim();
-    if dir.is_empty() {
-        lumen_core::downloader::default_download_dir()
-    } else {
-        dir.to_string()
-    }
-}
-
 fn apply_settings_view(ui: &AppWindow, st: &AppState) {
     ui.set_settings_download_dir(st.settings_draft_dir.clone().into());
     ui.set_settings_default_dir(lumen_core::downloader::default_download_dir().into());
@@ -3707,7 +3771,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.set_dialog_open(true);
     }
 
-    wire(&app, &state);
+    let _ = slint::set_xdg_app_id("lumen");
+    let tray = LumenTray::new()?;
+    tray.set_lang(lang);
+    {
+        let app_weak = app.as_weak();
+        tray.on_show_window(move || {
+            if let Some(app) = app_weak.upgrade() {
+                let _ = app.show();
+                app.window().set_minimized(false);
+                app.window().request_redraw();
+            }
+        });
+    }
+    {
+        let app_weak = app.as_weak();
+        let shared = state.clone();
+        tray.on_check_updates(move || {
+            if let Some(app) = app_weak.upgrade() {
+                let _ = app.show();
+            }
+            check_updates(app_weak.clone(), shared.clone(), true);
+        });
+    }
+    tray.on_quit_app(move || {
+        let _ = slint::quit_event_loop();
+    });
+    let tray_weak = tray.as_weak();
+    wire(&app, &state, &tray_weak);
 
     handle_view_changed(&app, &state, app.get_current_view());
 
@@ -3721,8 +3812,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    app.window().on_close_requested(|| {
+        let _ = slint::quit_event_loop();
+        slint::CloseRequestResponse::HideWindow
+    });
+
     app.run()?;
-    // Keep the runtime alive until the event loop exits.
+    // Keep the runtime and tray alive until the event loop exits.
+    drop(tray);
     drop(rt);
     Ok(())
 }

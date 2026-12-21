@@ -16,12 +16,21 @@ slint = "1.19"
 lumen-core = { path = "../lumen-core" }
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 dirs = "6"
+rfd = "0.18"
+open = "5"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+notify-rust = "4"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+tauri-winrt-notification = "0.8"
 
 [dev-dependencies]
 chrono = { version = "0.4", features = ["serde"] }
 
 [build-dependencies]
 slint-build = "1.19"
+winresource = "0.1"
 
 [profile.release]
 codegen-units = 1

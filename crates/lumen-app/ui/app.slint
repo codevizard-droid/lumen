@@ -202,6 +202,8 @@ component NavItem inherits Rectangle {
     in-out property <int> icon-kind: 0;
     in-out property <bool> active: false;
     callback picked();
+    accessible-role: button;
+    accessible-label: root.label;
 
     height: 44px;
     border-radius: 13px;
@@ -250,13 +252,39 @@ component NavItem inherits Rectangle {
         animate opacity { duration: 180ms; easing: ease-out; }
     }
 
+    fs := FocusScope {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.picked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    Rectangle {
+        visible: fs.has-focus;
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        border-radius: root.border-radius;
+        border-width: 2px;
+        border-color: #c4a7e7cc;
+        background: transparent;
+    }
+
     ta := TouchArea {
         x: 0;
         y: 0;
         width: parent.width;
         height: parent.height;
         mouse-cursor: pointer;
-        clicked => { root.picked(); }
+        clicked => { fs.focus(); root.picked(); }
     }
 }
 
@@ -264,6 +292,8 @@ component ActionButton inherits Rectangle {
     in-out property <string> text;
     in-out property <bool> primary: false;
     callback picked();
+    accessible-role: button;
+    accessible-label: root.text;
 
     height: 42px;
     border-radius: 12px;
@@ -289,13 +319,39 @@ component ActionButton inherits Rectangle {
         }
     }
 
+    fs := FocusScope {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.picked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    Rectangle {
+        visible: fs.has-focus;
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        border-radius: root.border-radius;
+        border-width: 2px;
+        border-color: #c4a7e7cc;
+        background: transparent;
+    }
+
     ta := TouchArea {
         x: 0;
         y: 0;
         width: parent.width;
         height: parent.height;
         mouse-cursor: pointer;
-        clicked => { root.picked(); }
+        clicked => { fs.focus(); root.picked(); }
     }
 }
 
@@ -303,6 +359,8 @@ component Pill inherits Rectangle {
     in-out property <string> text;
     in-out property <bool> active: false;
     callback picked();
+    accessible-role: button;
+    accessible-label: root.text;
 
     height: 36px;
     border-radius: 18px;
@@ -330,13 +388,39 @@ component Pill inherits Rectangle {
         }
     }
 
+    fs := FocusScope {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.picked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    Rectangle {
+        visible: fs.has-focus;
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        border-radius: root.border-radius;
+        border-width: 2px;
+        border-color: #c4a7e7cc;
+        background: transparent;
+    }
+
     ta := TouchArea {
         x: 0;
         y: 0;
         width: parent.width;
         height: parent.height;
         mouse-cursor: pointer;
-        clicked => { root.picked(); }
+        clicked => { fs.focus(); root.picked(); }
     }
 }
 
@@ -344,6 +428,8 @@ component LangOption inherits Rectangle {
     in-out property <string> text;
     in-out property <bool> active: false;
     callback picked();
+    accessible-role: button;
+    accessible-label: root.text;
 
     height: 36px;
     border-radius: 10px;
@@ -366,13 +452,39 @@ component LangOption inherits Rectangle {
         }
     }
 
+    fs := FocusScope {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.picked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    Rectangle {
+        visible: fs.has-focus;
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        border-radius: root.border-radius;
+        border-width: 2px;
+        border-color: #c4a7e7cc;
+        background: transparent;
+    }
+
     ta := TouchArea {
         x: 0;
         y: 0;
         width: parent.width;
         height: parent.height;
         mouse-cursor: pointer;
-        clicked => { root.picked(); }
+        clicked => { fs.focus(); root.picked(); }
     }
 }
 
@@ -436,6 +548,8 @@ component TrustBadge inherits Rectangle {
 component TileCard inherits Rectangle {
     in-out property <TileData> data;
     callback picked();
+    accessible-role: button;
+    accessible-label: root.data.title;
 
     height: 86px;
     border-radius: 16px;
@@ -552,13 +666,39 @@ component TileCard inherits Rectangle {
         }
     }
 
+    fs := FocusScope {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.picked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    Rectangle {
+        visible: fs.has-focus;
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        border-radius: root.border-radius;
+        border-width: 2px;
+        border-color: #c4a7e7cc;
+        background: transparent;
+    }
+
     ta := TouchArea {
         x: 0;
         y: 0;
         width: parent.width;
         height: parent.height;
         mouse-cursor: pointer;
-        clicked => { root.picked(); }
+        clicked => { fs.focus(); root.picked(); }
     }
 }
 
@@ -571,6 +711,7 @@ component SearchView inherits Rectangle {
     in-out property <string> error-message;
     in-out property <string> result-count-label;
     in-out property <[TileRow]> tile-rows;
+    in-out property <int> focus-tick: 0;
     property <bool> glow: false;
     property <bool> pulse: false;
     callback search-requested(string, int);
@@ -579,6 +720,7 @@ component SearchView inherits Rectangle {
     callback open-group(int);
 
     init => { input.focus(); }
+    changed focus-tick => { input.focus(); }
 
     // Gentle breathing glow behind the hero mark and skeleton pulsing.
     Timer {
@@ -662,6 +804,11 @@ component SearchView inherits Rectangle {
                         color: #f2ecfb;
                         font-size: 16px;
                         single-line: true;
+                        accessible-label: root.lang == 0
+                            ? "Search query"
+                            : root.lang == 1
+                                ? "Пошуковий запит"
+                                : "Поисковый запрос";
                         text <=> root.query;
                         edited => { root.query-changed(input.text); }
                         accepted => {
@@ -1031,6 +1178,8 @@ component MiniButton inherits Rectangle {
     in-out property <string> text;
     in-out property <int> tone: 0; // 0 neutral · 1 green · 2 yellow · 4 blue · 5 red · 6 red solid · 7 purple solid
     callback picked();
+    accessible-role: button;
+    accessible-label: root.text;
 
     height: 28px;
     border-radius: 9px;
@@ -1064,13 +1213,39 @@ component MiniButton inherits Rectangle {
         }
     }
 
+    fs := FocusScope {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.picked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    Rectangle {
+        visible: fs.has-focus;
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        border-radius: root.border-radius;
+        border-width: 2px;
+        border-color: #c4a7e7cc;
+        background: transparent;
+    }
+
     mb-ta := TouchArea {
         x: 0;
         y: 0;
         width: parent.width;
         height: parent.height;
         mouse-cursor: pointer;
-        clicked => { root.picked(); }
+        clicked => { fs.focus(); root.picked(); }
     }
 }
 
@@ -1082,13 +1257,24 @@ component DownloadCard inherits Rectangle {
     callback cancel();
     callback delete();
     callback show();
+    callback open();
     property <bool> slide-on;
+    property <bool> entered: false;
 
     height: 112px;
     border-radius: 18px;
     background: #ffffff06;
     border-width: 1px;
-    border-color: #ffffff10;
+    border-color: root.data.state == 3 ? #a8d8a03d : #ffffff10;
+    opacity: root.entered ? 1 : 0;
+    animate opacity { duration: 220ms; easing: ease-out; }
+    animate border-color { duration: 240ms; easing: ease-out; }
+
+    Timer {
+        interval: 20ms;
+        running: !root.entered;
+        triggered => { root.entered = true; }
+    }
 
     VerticalLayout {
         padding-left: 16px;
@@ -1207,9 +1393,14 @@ component DownloadCard inherits Rectangle {
                 tone: 1;
                 picked => { root.resume(); }
             }
-            // Show file / Completed
+            // Open / reveal / delete completed download
             if root.data.state == 3 : MiniButton {
-                text: root.lang == 0 ? "Show file" : root.lang == 1 ? "Показати файл" : "Показать файл";
+                text: root.lang == 0 ? "Open" : root.lang == 1 ? "Відкрити" : "Открыть";
+                tone: 1;
+                picked => { root.open(); }
+            }
+            if root.data.state == 3 : MiniButton {
+                text: root.lang == 0 ? "Show in folder" : root.lang == 1 ? "Показати в теці" : "Показать в папке";
                 tone: 4;
                 picked => { root.show(); }
             }
@@ -1374,7 +1565,9 @@ component DownloadsView inherits Rectangle {
     callback resume-download(string);
     callback cancel-download(string);
     callback delete-download(string);
+    callback open-download(string);
     callback show-download(string);
+    callback open-downloads-folder();
     callback pause-torrent(string);
     callback resume-torrent(string);
     callback remove-torrent(string);
@@ -1406,6 +1599,12 @@ component DownloadsView inherits Rectangle {
                 }
             }
             Rectangle { horizontal-stretch: 1; }
+            MiniButton {
+                height: 34px;
+                text: root.lang == 0 ? "Open folder" : root.lang == 1 ? "Відкрити теку" : "Открыть папку";
+                tone: 4;
+                picked => { root.open-downloads-folder(); }
+            }
         }
 
         Rectangle { height: 16px; }
@@ -1487,6 +1686,7 @@ component DownloadsView inherits Rectangle {
                         cancel => { root.cancel-download(item.id); }
                         delete => { root.delete-download(item.id); }
                         show => { root.show-download(item.id); }
+                        open => { root.open-download(item.id); }
                     }
 
                     for item in root.torrents : TorrentCard {
@@ -1991,6 +2191,7 @@ component FieldInput inherits Rectangle {
                 color: #f2ecfb;
                 font-size: 12px;
                 single-line: true;
+                accessible-label: root.placeholder;
                 text <=> root.text;
                 edited => { root.edited(fi.text); }
                 accepted => { root.accepted(); }
@@ -2029,7 +2230,10 @@ component AboutRow inherits Rectangle {
 
 component SettingsToggle inherits Rectangle {
     in-out property <bool> checked: false;
+    in-out property <string> a11y-label;
     callback toggled();
+    accessible-role: checkbox;
+    accessible-label: root.a11y-label;
 
     width: 46px;
     height: 26px;
@@ -2077,6 +2281,8 @@ component SettingsView inherits Rectangle {
     callback reset();
     callback check-updates();
     callback open-about();
+    callback browse-dir();
+    callback open-dir();
 
     VerticalLayout {
         padding: 0;
@@ -2238,11 +2444,31 @@ component SettingsView inherits Rectangle {
                             edited(t) => { root.download-dir-changed(t); }
                         }
 
-                        Text {
-                            text: (root.lang == 0 ? "Default: " : root.lang == 1 ? "За замовчуванням: " : "По умолчанию: ") + root.default-dir;
-                            color: #7f7597;
-                            font-size: 11px;
-                            overflow: elide;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            cross-axis-alignment: center;
+
+                            MiniButton {
+                                height: 32px;
+                                text: root.lang == 0 ? "Choose folder…" : root.lang == 1 ? "Вибрати теку…" : "Выбрать папку…";
+                                tone: 4;
+                                picked => { root.browse-dir(); }
+                            }
+                            MiniButton {
+                                height: 32px;
+                                text: root.lang == 0 ? "Open folder" : root.lang == 1 ? "Відкрити теку" : "Открыть папку";
+                                tone: 0;
+                                picked => { root.open-dir(); }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                            Text {
+                                text: (root.lang == 0 ? "Default: " : root.lang == 1 ? "За замовчуванням: " : "По умолчанию: ") + root.default-dir;
+                                color: #7f7597;
+                                font-size: 11px;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                                horizontal-alignment: right;
+                            }
                         }
                     }
                 }
@@ -2351,6 +2577,11 @@ component SettingsView inherits Rectangle {
                             }
                             SettingsToggle {
                                 checked: root.auto-open;
+                                a11y-label: root.lang == 0
+                                    ? "Open download folder automatically"
+                                    : root.lang == 1
+                                        ? "Автоматично відкривати теку завантажень"
+                                        : "Автоматически открывать папку загрузок";
                                 toggled => {
                                     root.auto-open = !root.auto-open;
                                     root.auto-open-toggled(root.auto-open);
@@ -3716,6 +3947,7 @@ component DriversView inherits Rectangle {
                                         color: #f2ecfb;
                                         font-size: 13px;
                                         single-line: true;
+                                        accessible-label: root.placeholder;
                                         text <=> root.query;
                                         edited => { root.query-changed(dv-input.text); }
                                         accepted => { root.search(dv-input.text); }
@@ -5709,6 +5941,7 @@ export component AppWindow inherits Window {
     in-out property <string> settings-default-dir;
     in-out property <int> settings-concurrency: 3;
     in-out property <bool> settings-auto-open: false;
+    in-out property <int> search-focus-tick: 0;
     in-out property <bool> update-checking: false;
     in-out property <bool> update-open: false;
     in-out property <bool> update-rendered: false;
@@ -5773,7 +6006,9 @@ export component AppWindow inherits Window {
     callback resume-download(string);
     callback cancel-download(string);
     callback delete-download(string);
+    callback open-download(string);
     callback show-download(string);
+    callback open-downloads-folder();
     callback pause-torrent(string);
     callback resume-torrent(string);
     callback remove-torrent(string);
@@ -5812,10 +6047,14 @@ export component AppWindow inherits Window {
     callback settings-reset();
     callback settings-check-updates();
     callback settings-open-about();
+    callback settings-browse-dir();
+    callback settings-open-dir();
     callback update-install();
     callback update-closed();
+    callback quit-requested();
 
     title: "Lumen — Universal Search";
+    icon: @image-url("../icons/lumen.png");
     preferred-width: 1200px;
     preferred-height: 800px;
     min-width: 960px;
@@ -5842,6 +6081,48 @@ export component AppWindow inherits Window {
     // binding on the UI thread, which refreshes the visible lists.
     changed data-tick => { root.background-tick(); }
     changed current-view => { root.view-changed(root.current-view); }
+
+    key-handler := FocusScope {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+
+        KeyBinding { keys: @keys(Control + "1"); activated => { root.current-view = 0; } }
+        KeyBinding { keys: @keys(Control + "2"); activated => { root.current-view = 1; } }
+        KeyBinding { keys: @keys(Control + "3"); activated => { root.current-view = 2; } }
+        KeyBinding { keys: @keys(Control + "4"); activated => { root.current-view = 3; } }
+        KeyBinding { keys: @keys(Control + "5"); activated => { root.current-view = 4; } }
+        KeyBinding { keys: @keys(Control + "6"); activated => { root.current-view = 5; } }
+        KeyBinding { keys: @keys(Control + "7"); activated => { root.current-view = 6; } }
+        KeyBinding {
+            keys: @keys(Control + "f");
+            activated => {
+                root.current-view = 0;
+                root.search-focus-tick = root.search-focus-tick + 1;
+            }
+        }
+        KeyBinding {
+            keys: @keys(Control + "k");
+            activated => {
+                root.current-view = 0;
+                root.search-focus-tick = root.search-focus-tick + 1;
+            }
+        }
+        KeyBinding { keys: @keys(Control + "q"); activated => { root.quit-requested(); } }
+
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                if (root.dialog-open) { root.dialog-open = false; return accept; }
+                if (root.source-open) { root.source-open = false; return accept; }
+                if (root.risk-open) { root.risk-open = false; return accept; }
+                if (root.details-open) { root.details-open = false; return accept; }
+                if (root.driver-install-open) { root.driver-install-closed(); return accept; }
+                if (root.update-open) { root.update-closed(); return accept; }
+                return reject;
+            }
+            reject
+        }
 
     Rectangle {
         HorizontalLayout {
@@ -6098,6 +6379,7 @@ export component AppWindow inherits Window {
                         error-message: root.error-message;
                         result-count-label: root.result-count-label;
                         tile-rows: root.tile-rows;
+                        focus-tick: root.search-focus-tick;
                         search-requested(q, c) => { root.search-requested(q, c); }
                         query-changed(q) => { root.query-changed(q); }
                         category-picked(c) => {
@@ -6124,7 +6406,9 @@ export component AppWindow inherits Window {
                         resume-download(id) => { root.resume-download(id); }
                         cancel-download(id) => { root.cancel-download(id); }
                         delete-download(id) => { root.delete-download(id); }
+                        open-download(id) => { root.open-download(id); }
                         show-download(id) => { root.show-download(id); }
+                        open-downloads-folder => { root.open-downloads-folder(); }
                         pause-torrent(id) => { root.pause-torrent(id); }
                         resume-torrent(id) => { root.resume-torrent(id); }
                         remove-torrent(id) => { root.remove-torrent(id); }
@@ -6267,6 +6551,8 @@ export component AppWindow inherits Window {
                         reset => { root.settings-reset(); }
                         check-updates => { root.settings-check-updates(); }
                         open-about => { root.settings-open-about(); }
+                        browse-dir => { root.settings-browse-dir(); }
+                        open-dir => { root.settings-open-dir(); }
                     }
                 }
             }
@@ -6418,6 +6704,49 @@ export component AppWindow inherits Window {
                     overflow: elide;
                 }
             }
+        }
+    }
+    }
+}
+
+
+// ── System tray (Stage 7) ────────────────────────────────────────────────
+export component LumenTray inherits SystemTrayIcon {
+    in-out property <int> lang: 0;
+    callback show-window();
+    callback check-updates();
+    callback quit-app();
+
+    icon: @image-url("../icons/lumen-tray.png");
+    tooltip: "Lumen — Universal Search";
+    title: "Lumen";
+    clicked => { root.show-window(); }
+
+    Menu {
+        MenuItem {
+            title: root.lang == 0
+                ? "Show Lumen"
+                : root.lang == 1
+                    ? "Показати Lumen"
+                    : "Показать Lumen";
+            activated => { root.show-window(); }
+        }
+        MenuItem {
+            title: root.lang == 0
+                ? "Check for updates"
+                : root.lang == 1
+                    ? "Перевірити оновлення"
+                    : "Проверить обновления";
+            activated => { root.check-updates(); }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: root.lang == 0
+                ? "Quit Lumen"
+                : root.lang == 1
+                    ? "Вийти з Lumen"
+                    : "Выйти из Lumen";
+            activated => { root.quit-app(); }
         }
     }
 }
