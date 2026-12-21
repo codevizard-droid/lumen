@@ -3300,12 +3300,14 @@ name = "lumen-core"
 version = "0.1.6"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
  "chrono",
  "dirs 6.0.0",
  "flate2",
  "futures-util",
  "hex 0.4.3",
  "librqbit",
+ "minisign-verify",
  "quick-xml 0.42.0",
  "regex",
  "reqwest 0.12.28",
