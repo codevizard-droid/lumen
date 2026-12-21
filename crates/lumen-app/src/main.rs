@@ -1,7 +1,9 @@
 slint::include_modules!();
 
-use lumen_core::events::NoopEvents;
-use lumen_core::models::{FileGroup, GroupKind, ResolvedArtifact, SourceOption, TrustLevel};
+use lumen_core::events::EventSink;
+use lumen_core::models::{
+    DownloadTask, FileGroup, GroupKind, ResolvedArtifact, SourceOption, TorrentTask, TrustLevel,
+};
 use lumen_core::Core;
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::path::PathBuf;
@@ -11,6 +13,97 @@ use tokio::task::JoinHandle;
 
 const SEARCH_DEBOUNCE_MS: u64 = 350;
 const TOAST_VISIBLE_MS: u64 = 2800;
+const CONFIRM_CANCEL_MS: u64 = 4000;
+
+/// Bridges `lumen-core` background events into the UI's shared state and
+/// wakes the Slint event loop so the views re-render.
+struct UiEvents {
+    state: Arc<Mutex<Option<SharedState>>>,
+    ui: slint::Weak<AppWindow>,
+}
+
+impl UiEvents {
+    fn wake(&self) {
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_data_tick(1 - ui.get_data_tick());
+        }
+    }
+}
+
+impl EventSink for UiEvents {
+    fn download_progress(&self, task: &DownloadTask) {
+        let Some(shared) = self.state.lock().unwrap().clone() else { return };
+        {
+            let mut st = shared.lock().unwrap();
+            st.put_download(task.clone());
+            if matches!(task.status.as_str(), "completed" | "failed") {
+                let already_notified = st.download_notified.contains(&(task.id.clone(), task.status.clone()));
+                if !already_notified {
+                    st.download_notified.insert((task.id.clone(), task.status.clone()));
+                    let lang = st.lang;
+                    let message = if task.status == "completed" {
+                        match lang {
+                            1 => format!("Завершено: {}", task.title),
+                            2 => format!("Завершено: {}", task.title),
+                            _ => format!("Finished: {}", task.title),
+                        }
+                    } else {
+                        match lang {
+                            1 => format!("Помилка: {}", task.title),
+                            2 => format!("Ошибка: {}", task.title),
+                            _ => format!("Failed: {}", task.title),
+                        }
+                    };
+                    st.pending_toast = Some(message);
+                }
+            }
+        }
+        self.wake();
+    }
+
+    fn download_removed(&self, id: &str) {
+        let Some(shared) = self.state.lock().unwrap().clone() else { return };
+        {
+            let mut st = shared.lock().unwrap();
+            st.downloads.retain(|task| task.id != id);
+            st.download_notified.retain(|(task_id, _)| task_id != id);
+            if st.selected_download.as_deref() == Some(id) {
+                st.selected_download = None;
+            }
+        }
+        self.wake();
+    }
+
+    fn torrent_progress(&self, task: &TorrentTask) {
+        let Some(shared) = self.state.lock().unwrap().clone() else { return };
+        {
+            let mut st = shared.lock().unwrap();
+            st.put_torrent(task.clone());
+            if matches!(task.status.as_str(), "completed" | "failed") {
+                let already_notified = st.torrent_notified.contains(&(task.id.clone(), task.status.clone()));
+                if !already_notified {
+                    st.torrent_notified.insert((task.id.clone(), task.status.clone()));
+                    let lang = st.lang;
+                    let message = if task.status == "completed" {
+                        match lang {
+                            1 => format!("Торрент завершено: {}", task.name),
+                            2 => format!("Торрент завершён: {}", task.name),
+                            _ => format!("Torrent finished: {}", task.name),
+                        }
+                    } else {
+                        match lang {
+                            1 => format!("Помилка торрента: {}", task.name),
+                            2 => format!("Ошибка торрента: {}", task.name),
+                            _ => format!("Torrent failed: {}", task.name),
+                        }
+                    };
+                    st.pending_toast = Some(message);
+                }
+            }
+        }
+        self.wake();
+    }
+}
 
 /// Shared host state. Everything the UI displays is projected from here into
 /// already-localized Slint models on the event-loop thread.
@@ -26,9 +119,37 @@ struct AppState {
     pending_danger: Option<ResolvedArtifact>,
     toast_seq: u64,
     download_dir: String,
+    downloads: Vec<DownloadTask>,
+    torrents: Vec<TorrentTask>,
+    download_notified: std::collections::HashSet<(String, String)>,
+    torrent_notified: std::collections::HashSet<(String, String)>,
+    confirm_cancel: Option<(String, u64)>,
+    confirm_seq: u64,
+    pending_toast: Option<String>,
+    selected_download: Option<String>,
+    selected_torrent: Option<String>,
 }
 
 type SharedState = Arc<Mutex<AppState>>;
+
+impl AppState {
+    fn put_download(&mut self, task: DownloadTask) {
+        if let Some(existing) = self.downloads.iter_mut().find(|t| t.id == task.id) {
+            *existing = task;
+        } else {
+            self.downloads.insert(0, task);
+        }
+    }
+
+    fn put_torrent(&mut self, task: TorrentTask) {
+        if let Some(existing) = self.torrents.iter_mut().find(|t| t.id == task.id) {
+            *existing = task;
+        } else {
+            self.torrents.insert(0, task);
+        }
+        self.torrents.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    }
+}
 
 fn data_dir() -> PathBuf {
     if let Ok(dir) = std::env::var("LUMEN_DATA_DIR") {
@@ -338,6 +459,374 @@ fn source_data(source: &SourceOption, lang: i32) -> SourceData {
     }
 }
 
+fn format_speed(bytes_per_sec: f64) -> String {
+    if bytes_per_sec <= 0.0 {
+        return String::new();
+    }
+    let formatted = format_bytes(Some(bytes_per_sec.round() as u64));
+    if formatted.is_empty() {
+        String::new()
+    } else {
+        format!("{formatted}/s")
+    }
+}
+
+fn format_eta(remaining_bytes: u64, speed: f64, lang: i32) -> String {
+    if remaining_bytes == 0 || speed <= 0.0 {
+        return String::new();
+    }
+    let seconds = (remaining_bytes as f64 / speed).ceil() as u64;
+    if seconds == 0 {
+        return String::new();
+    }
+    let duration = if seconds < 60 {
+        match lang {
+            1 => format!("{seconds} с"),
+            2 => format!("{seconds} с"),
+            _ => format!("{seconds}s"),
+        }
+    } else if seconds < 3600 {
+        let minutes = seconds / 60;
+        let rest = seconds % 60;
+        match lang {
+            1 => format!("{minutes} хв {rest:02} с"),
+            2 => format!("{minutes} мин {rest:02} с"),
+            _ => format!("{minutes}m {rest:02}s"),
+        }
+    } else {
+        let hours = seconds / 3600;
+        let minutes = (seconds % 3600) / 60;
+        match lang {
+            1 => format!("{hours} год {minutes:02} хв"),
+            2 => format!("{hours} ч {minutes:02} мин"),
+            _ => format!("{hours}h {minutes:02}m"),
+        }
+    };
+    match lang {
+        1 => format!("ще {duration}"),
+        2 => format!("ещё {duration}"),
+        _ => format!("ETA {duration}"),
+    }
+}
+
+fn download_item(task: &DownloadTask, lang: i32, confirming: bool) -> DownloadItem {
+    let (status_label, status_level, state) = match task.status.as_str() {
+        "queued" => (
+            t(lang, "Queued", "У черзі", "В очереди").to_string(),
+            0,
+            0,
+        ),
+        "downloading" => (
+            t(lang, "Downloading", "Завантаження", "Загрузка").to_string(),
+            1,
+            1,
+        ),
+        "paused" => (t(lang, "Paused", "Пауза", "Пауза").to_string(), 3, 2),
+        "completed" => (
+            t(lang, "Completed", "Завершено", "Завершено").to_string(),
+            2,
+            3,
+        ),
+        "failed" => (t(lang, "Failed", "Помилка", "Ошибка").to_string(), 4, 4),
+        "cancelled" => (
+            t(lang, "Cancelled", "Скасовано", "Отменено").to_string(),
+            5,
+            5,
+        ),
+        _ => (task.status.clone(), 0, 0),
+    };
+
+    let detail_label = match task.status.as_str() {
+        "downloading" => {
+            let speed = format_speed(task.speed);
+            let percent = format!("{}%", task.progress.round() as i64);
+            if speed.is_empty() {
+                format!("{} · {}", t(lang, "Starting...", "Запуск...", "Запуск..."), percent)
+            } else {
+                let eta = format_eta(
+                    task.total_bytes.saturating_sub(task.downloaded_bytes),
+                    task.speed,
+                    lang,
+                );
+                if eta.is_empty() {
+                    format!("{speed} · {percent}")
+                } else {
+                    format!("{speed} · {percent} · {eta}")
+                }
+            }
+        }
+        "failed" => task.error.clone().unwrap_or_default(),
+        "paused" | "queued" if task.total_bytes > 0 => format!("{}%", task.progress.round() as i64),
+        _ => String::new(),
+    };
+
+    let size_label = if task.total_bytes > 0 {
+        format!(
+            "{} / {}",
+            format_bytes(Some(task.downloaded_bytes)),
+            format_bytes(Some(task.total_bytes))
+        )
+    } else if task.downloaded_bytes > 0 {
+        format_bytes(Some(task.downloaded_bytes))
+    } else {
+        String::new()
+    };
+
+    DownloadItem {
+        id: task.id.clone().into(),
+        title: task.title.clone().into(),
+        status_label: status_label.into(),
+        status_level,
+        detail_label: detail_label.into(),
+        size_label: size_label.into(),
+        progress: task.progress.clamp(0.0, 100.0) as f32,
+        state,
+        confirming,
+    }
+}
+
+fn torrent_item(task: &TorrentTask, lang: i32) -> TorrentItem {
+    let (status_label, status_level, state) = match task.status.as_str() {
+        "queued" => (
+            t(lang, "Queued", "У черзі", "В очереди").to_string(),
+            0,
+            0,
+        ),
+        "downloading" => (
+            t(lang, "Downloading", "Завантаження", "Загрузка").to_string(),
+            1,
+            1,
+        ),
+        "paused" => (t(lang, "Paused", "Пауза", "Пауза").to_string(), 2, 2),
+        "seeding" | "completed" => (
+            t(lang, "Seeding", "Роздача", "Раздача").to_string(),
+            3,
+            3,
+        ),
+        "failed" => (t(lang, "Failed", "Помилка", "Ошибка").to_string(), 4, 4),
+        _ => (task.status.clone(), 0, 0),
+    };
+
+    let detail_label = if task.status == "failed" {
+        task.error.clone().unwrap_or_default()
+    } else if task.status == "downloading" || task.status == "seeding" {
+        let percent = format!("{}%", task.progress.round() as i64);
+        let mut parts = vec![percent];
+        let down = format_speed(task.download_speed as f64);
+        if !down.is_empty() {
+            parts.push(format!("↓ {down}"));
+        }
+        let up = format_speed(task.upload_speed as f64);
+        if !up.is_empty() {
+            parts.push(format!("↑ {up}"));
+        }
+        if task.status == "downloading" && task.download_speed > 0 && task.total_size > task.downloaded_bytes {
+            let eta = format_eta(
+                task.total_size.saturating_sub(task.downloaded_bytes),
+                task.download_speed as f64,
+                lang,
+            );
+            if !eta.is_empty() {
+                parts.push(eta);
+            }
+        }
+        parts.join(" · ")
+    } else {
+        format!("{}%", task.progress.round() as i64)
+    };
+
+    TorrentItem {
+        id: task.id.clone().into(),
+        name: task.name.clone().into(),
+        status_label: status_label.into(),
+        status_level,
+        detail_label: detail_label.into(),
+        size_label: format_bytes(Some(task.total_size)).into(),
+        progress: task.progress.clamp(0.0, 100.0) as f32,
+        state,
+        peers_label: format!("{} {}", task.peers_connected, t(lang, "peers", "пірів", "пиров")).into(),
+    }
+}
+
+/// Push both lists into Slint, keeping row order and cancel-confirm state.
+fn refresh_downloads(ui: &AppWindow, st: &AppState) {
+    let lang = st.lang;
+    let confirm_id = st.confirm_cancel.as_ref().map(|(id, _)| id.as_str());
+    let downloads: Vec<DownloadItem> = st
+        .downloads
+        .iter()
+        .map(|task| download_item(task, lang, confirm_id == Some(task.id.as_str())))
+        .collect();
+    let torrents: Vec<TorrentItem> = st
+        .torrents
+        .iter()
+        .filter(|task| task.status != "cancelled")
+        .map(|task| torrent_item(task, lang))
+        .collect();
+    ui.set_downloads(ModelRc::new(VecModel::from(downloads)));
+    ui.set_torrents(ModelRc::new(VecModel::from(torrents)));
+}
+
+fn status_of_torrent(status: &str) -> (String, i32, i32) {
+    // (label, level, state)
+    match status {
+        "downloading" => ("Downloading".into(), 1, 1),
+        "paused" => ("Paused".into(), 2, 2),
+        "seeding" | "completed" => ("Seeding".into(), 3, 3),
+        "failed" => ("Failed".into(), 4, 4),
+        _ => ("Queued".into(), 0, 0),
+    }
+}
+
+fn apply_torrent_details(ui: &AppWindow, details: &lumen_core::torrent::TorrentDetails, lang: i32) {
+    let (mut status_label, status_level, state) = status_of_torrent(&details.status);
+    status_label = match (details.status.as_str(), lang) {
+        ("downloading", 1) => "Завантаження".into(),
+        ("downloading", 2) => "Загрузка".into(),
+        ("paused", 1) | ("paused", _) if lang == 1 => "Пауза".into(),
+        ("paused", _) if lang == 2 => "Пауза".into(),
+        ("seeding", 1) => "Роздача".into(),
+        ("seeding", 2) => "Раздача".into(),
+        ("completed", 1) => "Завершено".into(),
+        ("completed", _) => "Завершено".into(),
+        ("failed", 1) => "Помилка".into(),
+        ("failed", 2) => "Ошибка".into(),
+        ("queued", 1) => "У черзі".into(),
+        ("queued", 2) => "В очереди".into(),
+        _ => status_label,
+    };
+    let hash_short: String = details.info_hash.chars().take(16).collect();
+    ui.set_details_name(details.name.clone().into());
+    ui.set_details_subtitle(
+        format!("{hash_short}… · {}", format_bytes(Some(details.total_size))).into(),
+    );
+    ui.set_details_status(status_label.into());
+    ui.set_details_status_level(status_level);
+    ui.set_details_torrent_state(state);
+    let down = format_speed(details.download_speed as f64);
+    let up = format_speed(details.upload_speed as f64);
+    let peers_label = format!("{}/{} {}", details.peers_connected, details.peers_total, t(lang, "peers", "пірів", "пиров"));
+    let mut stats = vec![peers_label];
+    if !down.is_empty() {
+        stats.push(format!("↓ {down}"));
+    }
+    if !up.is_empty() {
+        stats.push(format!("↑ {up}"));
+    }
+    ui.set_details_stats(stats.join(" · ").into());
+    let (av_label, av_level) = match details.av_status.as_str() {
+        "clean" => (t(lang, "AV: Clean", "АВ: Чисто", "АВ: Чисто").to_string(), 1),
+        "threat" => (t(lang, "AV: Threat", "АВ: Загроза", "АВ: Угроза").to_string(), 2),
+        "scanning" => (t(lang, "AV: Scanning…", "АВ: Сканування…", "АВ: Сканирование…").to_string(), 3),
+        _ => (String::new(), 0),
+    };
+    ui.set_details_av(av_label.into());
+    ui.set_details_av_level(av_level);
+
+    let files: Vec<TorrentFileData> = details
+        .files
+        .iter()
+        .map(|file| {
+            let name = file.path.rsplit('/').next().unwrap_or(&file.path).to_string();
+            let priority_label = match file.priority {
+                0 => t(lang, "Skip", "Пропустити", "Пропустить"),
+                1 => t(lang, "Low", "Низький", "Низкий"),
+                2 => t(lang, "Normal", "Звичайний", "Обычный"),
+                _ => t(lang, "High", "Високий", "Высокий"),
+            };
+            TorrentFileData {
+                index: file.index as i32,
+                name: name.into(),
+                size_label: format_bytes(Some(file.length)).into(),
+                priority: file.priority.min(3) as i32,
+                priority_label: priority_label.into(),
+                progress: file.progress.clamp(0.0, 1.0) as f32,
+                progress_label: format!("{}%", (file.progress * 100.0).round() as i64).into(),
+            }
+        })
+        .collect();
+    ui.set_details_files(ModelRc::new(VecModel::from(files)));
+
+    let peers: Vec<TorrentPeerData> = details
+        .peers
+        .iter()
+        .map(|peer| TorrentPeerData {
+            ip: peer.ip.clone().into(),
+            client: if peer.client.is_empty() {
+                t(lang, "Unknown client", "Невідомий клієнт", "Неизвестный клиент").into()
+            } else {
+                peer.client.clone().into()
+            },
+            speeds: format!("↓ {} ↑ {}", format_speed(peer.download_speed as f64), format_speed(peer.upload_speed as f64)).into(),
+            progress: format!("{}%", (peer.progress * 100.0).round() as i64).into(),
+        })
+        .collect();
+    ui.set_details_peers(ModelRc::new(VecModel::from(peers)));
+    ui.set_details_trackers(ModelRc::new(VecModel::from(
+        details.trackers.iter().map(|t| slint::SharedString::from(t.clone())).collect::<Vec<_>>(),
+    )));
+}
+
+/// Async task that keeps torrent details live while the dialog is open.
+fn schedule_details_refresh(ui_weak: slint::Weak<AppWindow>, state: SharedState, task_id: String) {
+    let rt = state.lock().unwrap().rt.clone();
+    rt.spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_millis(700)).await;
+            let core = {
+                let st = state.lock().unwrap();
+                if st.selected_torrent.as_deref() != Some(task_id.as_str()) {
+                    return;
+                }
+                st.core.clone()
+            };
+            let result = core.torrents.get_torrent_details(&task_id).await;
+            let ui_weak = ui_weak.clone();
+            let state = state.clone();
+            let expected = task_id.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(ui) = ui_weak.upgrade() else { return };
+                let st = state.lock().unwrap();
+                if st.selected_torrent.as_deref() != Some(expected.as_str()) || !ui.get_details_open() {
+                    return;
+                }
+                if let Ok(details) = result {
+                    apply_torrent_details(&ui, &details, st.lang);
+                }
+            });
+        }
+    });
+}
+
+fn open_torrent_details(ui: &AppWindow, state: &SharedState, task_id: &str) {
+    let (core, rt, lang) = {
+        let mut st = state.lock().unwrap();
+        st.selected_torrent = Some(task_id.to_string());
+        (st.core.clone(), st.rt.clone(), st.lang)
+    };
+    ui.set_details_tab(0);
+    let ui_weak = ui.as_weak();
+    let shared = state.clone();
+    let id = task_id.to_string();
+    rt.spawn(async move {
+        let result = core.torrents.get_torrent_details(&id).await;
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            match result {
+                Ok(details) => {
+                    apply_torrent_details(&ui, &details, lang);
+                    ui.set_details_rendered(true);
+                    ui.set_details_open(true);
+                    schedule_details_refresh(ui.as_weak(), shared, id);
+                }
+                Err(error) => {
+                    show_toast_weak(&ui.as_weak(), &shared, error);
+                }
+            }
+        });
+    });
+}
+
 fn populate_sources(ui: &AppWindow, st: &mut AppState) {
     let Some(group) = st.selected_group.clone() else {
         return;
@@ -579,10 +1068,18 @@ fn start_download_artifact(
             let Some(ui) = ui_weak.upgrade() else { return };
             ui.set_source_busy(-1);
             match outcome {
-                Ok(_) => {
+                Ok(task) => {
                     ui.set_source_open(false);
                     ui.set_risk_open(false);
-                    let lang = state.lock().unwrap().lang;
+                    let mut st = state.lock().unwrap();
+                    // Events may have arrived before this closure runs; never
+                    // overwrite a newer snapshot with the initial queued one.
+                    if !st.downloads.iter().any(|t| t.id == task.id) {
+                        st.downloads.insert(0, task.clone());
+                    }
+                    let lang = st.lang;
+                    refresh_downloads(&ui, &st);
+                    drop(st);
                     let message = match lang {
                         1 => format!("Завантаження: {result_title}"),
                         2 => format!("Загрузка: {result_title}"),
@@ -629,11 +1126,21 @@ fn handle_source_action(ui: &AppWindow, state: &SharedState, index: i32) {
                         .await
                         .map(|details| details.name)
                         .unwrap_or_else(|_| "Torrent".to_string());
+                    let list = core.torrents.get_all_torrents().await.unwrap_or_default();
                     let _ = slint::invoke_from_event_loop(move || {
                         let Some(ui) = ui_weak.upgrade() else { return };
                         ui.set_source_busy(-1);
                         ui.set_source_open(false);
-                        let lang = shared.lock().unwrap().lang;
+                        if let Some(task) = list.into_iter().find(|t| t.id == task_id) {
+                            let mut st = shared.lock().unwrap();
+                            if !st.torrents.iter().any(|t| t.id == task.id) {
+                                st.torrents.insert(0, task);
+                            }
+                        }
+                        let st = shared.lock().unwrap();
+                        refresh_downloads(&ui, &st);
+                        let lang = st.lang;
+                        drop(st);
                         let message = match lang {
                             1 => format!("Торрент додано: {name}"),
                             2 => format!("Торрент добавлен: {name}"),
@@ -788,7 +1295,421 @@ fn wire(ui: &AppWindow, state: &SharedState) {
             rt.spawn(async move {
                 let _ = core.db.set_setting("language", &code).await;
             });
+            refresh_downloads(&ui, &st);
         });
+    }
+
+    // ── Downloads ────────────────────────────────────────────────────────
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_pause_download(move |id| {
+            let (core, rt, lang) = {
+                let st = state.lock().unwrap();
+                (st.core.clone(), st.rt.clone(), st.lang)
+            };
+            let ui_weak = ui_weak.clone();
+            let shared = state.clone();
+            let id = id.to_string();
+            rt.spawn(async move {
+                let result = lumen_core::downloader::pause_download(&core.downloads, id.clone()).await;
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = ui_weak.upgrade() else { return };
+                    if let Err(error) = result {
+                        let msg = match lang { 1 => format!("Не вдалося поставити на паузу: {error}"), 2 => format!("Не удалось поставить на паузу: {error}"), _ => format!("Could not pause: {error}") };
+                        show_toast_weak(&ui.as_weak(), &shared, msg);
+                    }
+                });
+            });
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_resume_download(move |id| {
+            let (core, rt, lang) = {
+                let mut st = state.lock().unwrap();
+                st.confirm_cancel = None;
+                (st.core.clone(), st.rt.clone(), st.lang)
+            };
+            let ui_weak = ui_weak.clone();
+            let shared = state.clone();
+            let id = id.to_string();
+            rt.spawn(async move {
+                let result = lumen_core::downloader::resume_download(&core.downloads, id.clone()).await;
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = ui_weak.upgrade() else { return };
+                    if let Err(error) = result {
+                        let msg = match lang { 1 => format!("Не вдалося продовжити: {error}"), 2 => format!("Не удалось продолжить: {error}"), _ => format!("Could not resume: {error}") };
+                        show_toast_weak(&ui.as_weak(), &shared, msg);
+                    }
+                });
+            });
+        });
+    }
+    // Cancel uses an inline two-step confirmation: first click arms for 4 s.
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_cancel_download(move |id| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let id = id.to_string();
+            let (confirmed, rt) = {
+                let mut st = state.lock().unwrap();
+                let already = st
+                    .confirm_cancel
+                    .as_ref()
+                    .map(|(armed, _)| armed == &id)
+                    .unwrap_or(false);
+                if already {
+                    st.confirm_cancel = None;
+                    (true, st.rt.clone())
+                } else {
+                    st.confirm_seq += 1;
+                    let seq = st.confirm_seq;
+                    st.confirm_cancel = Some((id.clone(), seq));
+                    let rt = st.rt.clone();
+                    refresh_downloads(&ui, &st);
+                    drop(st);
+                    // Expire the confirmation after 4 seconds.
+                    let ui_weak = ui.as_weak();
+                    let shared = state.clone();
+                    let timed_id = id.clone();
+                    rt.spawn(async move {
+                        tokio::time::sleep(Duration::from_millis(CONFIRM_CANCEL_MS)).await;
+                        let _ = slint::invoke_from_event_loop(move || {
+                            let Some(ui) = ui_weak.upgrade() else { return };
+                            let mut st = shared.lock().unwrap();
+                            if st.confirm_cancel.as_ref().map(|(armed, s)| armed == &timed_id && *s == seq).unwrap_or(false) {
+                                st.confirm_cancel = None;
+                                refresh_downloads(&ui, &st);
+                            }
+                        });
+                    });
+                    (false, rt)
+                }
+            };
+            if !confirmed {
+                return;
+            }
+            {
+                let st = state.lock().unwrap();
+                refresh_downloads(&ui, &st);
+            }
+            let (core, lang) = {
+                let st = state.lock().unwrap();
+                (st.core.clone(), st.lang)
+            };
+            let ui_weak = ui.as_weak();
+            let shared = state.clone();
+            rt.spawn(async move {
+                let result = lumen_core::downloader::cancel_download(&core.downloads, id.clone()).await;
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = ui_weak.upgrade() else { return };
+                    if let Err(error) = result {
+                        let msg = match lang { 1 => format!("Не вдалося скасувати: {error}"), 2 => format!("Не удалось отменить: {error}"), _ => format!("Could not cancel: {error}") };
+                        show_toast_weak(&ui.as_weak(), &shared, msg);
+                    }
+                });
+            });
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_delete_download(move |id| {
+            let (core, rt, lang) = {
+                let st = state.lock().unwrap();
+                (st.core.clone(), st.rt.clone(), st.lang)
+            };
+            let ui_weak = ui_weak.clone();
+            let shared = state.clone();
+            let id = id.to_string();
+            rt.spawn(async move {
+                let result = lumen_core::downloader::delete_download(&core.downloads, id.clone()).await;
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = ui_weak.upgrade() else { return };
+                    if let Err(error) = result {
+                        let msg = match lang { 1 => format!("Не вдалося видалити: {error}"), 2 => format!("Не удалось удалить: {error}"), _ => format!("Could not delete: {error}") };
+                        show_toast_weak(&ui.as_weak(), &shared, msg);
+                    }
+                });
+            });
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_show_download(move |id| {
+            let path = {
+                let st = state.lock().unwrap();
+                st.downloads
+                    .iter()
+                    .find(|task| task.id == id.as_str())
+                    .map(|task| task.path.clone())
+            };
+            let Some(path) = path else { return };
+            let ui = ui_weak.upgrade();
+            if let Some(ui) = ui {
+                // Stage 7 replaces this with a native file-manager reveal.
+                let opened = open_in_file_manager(&path);
+                if let Err(error) = opened {
+                    show_toast_weak(&ui.as_weak(), &state, error);
+                }
+            }
+        });
+    }
+
+    // ── Torrents ─────────────────────────────────────────────────────────
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_pause_torrent(move |id| {
+            let (core, rt, lang) = {
+                let st = state.lock().unwrap();
+                (st.core.clone(), st.rt.clone(), st.lang)
+            };
+            let ui_weak = ui_weak.clone();
+            let shared = state.clone();
+            let id = id.to_string();
+            rt.spawn(async move {
+                let result = core.torrents.pause_torrent(&id).await;
+                let list = if result.is_ok() {
+                    Some(core.torrents.get_all_torrents().await.unwrap_or_default())
+                } else {
+                    None
+                };
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = ui_weak.upgrade() else { return };
+                    match result {
+                        Ok(()) => {
+                            let mut st = shared.lock().unwrap();
+                            if let Some(list) = list {
+                                for task in list {
+                                    st.put_torrent(task);
+                                }
+                            }
+                            refresh_downloads(&ui, &st);
+                        }
+                        Err(error) => {
+                            let msg = match lang { 1 => format!("Не вдалося поставити на паузу: {error}"), 2 => format!("Не удалось поставить на паузу: {error}"), _ => format!("Could not pause: {error}") };
+                            show_toast_weak(&ui.as_weak(), &shared, msg);
+                        }
+                    }
+                });
+            });
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_resume_torrent(move |id| {
+            let (core, rt, lang) = {
+                let st = state.lock().unwrap();
+                (st.core.clone(), st.rt.clone(), st.lang)
+            };
+            let ui_weak = ui_weak.clone();
+            let shared = state.clone();
+            let id = id.to_string();
+            rt.spawn(async move {
+                let result = core.torrents.resume_torrent(&id).await;
+                let list = if result.is_ok() {
+                    Some(core.torrents.get_all_torrents().await.unwrap_or_default())
+                } else {
+                    None
+                };
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = ui_weak.upgrade() else { return };
+                    match result {
+                        Ok(()) => {
+                            let mut st = shared.lock().unwrap();
+                            if let Some(list) = list {
+                                for task in list {
+                                    st.put_torrent(task);
+                                }
+                            }
+                            refresh_downloads(&ui, &st);
+                        }
+                        Err(error) => {
+                            let msg = match lang { 1 => format!("Не вдалося продовжити: {error}"), 2 => format!("Не удалось продолжить: {error}"), _ => format!("Could not resume: {error}") };
+                            show_toast_weak(&ui.as_weak(), &shared, msg);
+                        }
+                    }
+                });
+            });
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_remove_torrent(move |id| {
+            let (core, rt, lang) = {
+                let st = state.lock().unwrap();
+                (st.core.clone(), st.rt.clone(), st.lang)
+            };
+            let ui_weak = ui_weak.clone();
+            let shared = state.clone();
+            let id = id.to_string();
+            rt.spawn(async move {
+                let result = core.torrents.cancel_torrent(&id, false).await;
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = ui_weak.upgrade() else { return };
+                    match result {
+                        Ok(()) => {
+                            let mut st = shared.lock().unwrap();
+                            st.torrents.retain(|task| task.id != id);
+                            st.torrent_notified.retain(|(task_id, _)| task_id != &id);
+                            if st.selected_torrent.as_deref() == Some(id.as_str()) {
+                                st.selected_torrent = None;
+                                ui.set_details_open(false);
+                            }
+                            refresh_downloads(&ui, &st);
+                        }
+                        Err(error) => {
+                            let msg = match lang { 1 => format!("Не вдалося видалити: {error}"), 2 => format!("Не удалось удалить: {error}"), _ => format!("Could not remove: {error}") };
+                            show_toast_weak(&ui.as_weak(), &shared, msg);
+                        }
+                    }
+                });
+            });
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_open_torrent_details(move |id| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            open_torrent_details(&ui, &state, id.as_str());
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        ui.on_details_tab_picked(move |tab| {
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.set_details_tab(tab.clamp(0, 2));
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_details_pause(move || {
+            let task_id = state.lock().unwrap().selected_torrent.clone();
+            if let Some(ui) = ui_weak.upgrade() {
+                if let Some(task_id) = task_id {
+                    ui.invoke_pause_torrent(task_id.into());
+                }
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_details_resume(move || {
+            let task_id = state.lock().unwrap().selected_torrent.clone();
+            if let Some(ui) = ui_weak.upgrade() {
+                if let Some(task_id) = task_id {
+                    ui.invoke_resume_torrent(task_id.into());
+                }
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_details_cancel(move || {
+            let task_id = state.lock().unwrap().selected_torrent.clone();
+            if let Some(ui) = ui_weak.upgrade() {
+                if let Some(task_id) = task_id {
+                    ui.invoke_remove_torrent(task_id.into());
+                }
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_details_priority(move |file_index, priority| {
+            let (task_id, core, rt) = {
+                let st = state.lock().unwrap();
+                (st.selected_torrent.clone(), st.core.clone(), st.rt.clone())
+            };
+            let Some(task_id) = task_id else { return };
+            let ui_weak = ui_weak.clone();
+            let shared = state.clone();
+            rt.spawn(async move {
+                let _ = core
+                    .torrents
+                    .set_file_priority(&task_id, file_index.max(0) as usize, priority.clamp(0, 3) as u8)
+                    .await;
+                let details = core.torrents.get_torrent_details(&task_id).await;
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = ui_weak.upgrade() else { return };
+                    let st = shared.lock().unwrap();
+                    if let Ok(details) = details {
+                        apply_torrent_details(&ui, &details, st.lang);
+                    }
+                });
+            });
+        });
+    }
+
+    // ── Background tick: pick up pending toast notifications from events ──
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_background_tick(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let (toast, dirty) = {
+                let mut st = state.lock().unwrap();
+                let toast = st.pending_toast.take();
+                let dirty = toast.is_some();
+                if dirty {
+                    refresh_downloads(&ui, &st);
+                }
+                (toast, dirty)
+            };
+            let _ = dirty;
+            if let Some(message) = toast {
+                show_toast_weak(&ui.as_weak(), &state, message);
+            }
+        });
+    }
+}
+
+/// Reveal a finished file in the system file manager. Stage 7 will replace this
+/// small helper with a cross-platform native implementation.
+fn open_in_file_manager(path: &str) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        let target = if path.is_empty() {
+            return Err("File path is unknown".to_string());
+        } else {
+            std::path::PathBuf::from(path)
+        };
+        let program = if target.is_file() {
+            "xdg-open"
+        } else {
+            "xdg-open"
+        };
+        let argument = if target.is_file() {
+            target
+                .parent()
+                .map(|p| p.to_path_buf())
+                .unwrap_or(target)
+        } else {
+            target
+        };
+        std::process::Command::new(program)
+            .arg(argument)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("Could not open folder: {e}"))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = path;
+        Err("Reveal in file manager is not available yet on this platform.".to_string())
     }
 }
 
@@ -799,35 +1720,66 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dir = data_dir();
     std::fs::create_dir_all(&dir)?;
 
-    let (core, saved_lang, download_dir) = rt.block_on(async {
-        let core = Core::open(&dir, Arc::new(NoopEvents))
+    let app = AppWindow::new()?;
+
+    // Phase 1: open the database so the UI language and download folder are
+    // known before the state is shared with background event handlers.
+    let (db, saved_lang, download_dir) = rt.block_on(async {
+        let db = lumen_core::db::Database::open(&dir)
             .await
-            .map_err(|e| format!("Failed to initialize Lumen backend: {e}"))?;
-        let saved_lang = core
-            .db
+            .map_err(|e| format!("Database error: {e}"))?;
+        let saved_lang = db
             .get_setting("language")
             .await
             .ok()
             .flatten()
             .and_then(|code| lang_from_code(&code));
-        let download_dir = core
-            .db
+        let download_dir = db
             .get_setting("download_dir")
             .await
             .ok()
             .flatten()
+            .filter(|dir| !dir.trim().is_empty())
             .unwrap_or_else(lumen_core::downloader::default_download_dir);
-        core.restore().await;
-        Ok::<_, String>((core, saved_lang, download_dir))
+        Ok::<_, String>((db, saved_lang, download_dir))
     })?;
 
-    let app = AppWindow::new()?;
     let lang = std::env::var("LUMEN_LANG")
         .ok()
         .and_then(|v| v.parse::<i32>().ok())
         .map(|v| v.rem_euclid(3))
         .or(saved_lang)
         .unwrap_or(0);
+
+    // Phase 2: create the shared state, then hand an event sink that points at
+    // it to the managers. `Core` is assembled from the same parts it would
+    // open itself, with no backend split.
+    let state_slot: Arc<Mutex<Option<SharedState>>> = Arc::new(Mutex::new(None));
+    let events: Arc<dyn EventSink> = Arc::new(UiEvents {
+        state: state_slot.clone(),
+        ui: app.as_weak(),
+    });
+    let (core, initial_downloads, initial_torrents) = rt.block_on(async {
+        let downloads = lumen_core::downloader::DownloadManager::with_backend(
+            Some(db.clone()),
+            events.clone(),
+        );
+        let torrents = lumen_core::torrent::TorrentManager::new(db.clone(), events.clone())
+            .await
+            .map_err(|e| format!("Torrent manager error: {e}"))?;
+        let core = Arc::new(Core {
+            db,
+            downloads,
+            torrents,
+            events,
+        });
+        let downloads = lumen_core::downloader::get_downloads(&core.downloads)
+            .await
+            .unwrap_or_default();
+        let torrents = core.torrents.get_all_torrents().await.unwrap_or_default();
+        core.restore().await;
+        Ok::<_, String>((core, downloads, torrents))
+    })?;
 
     let state: SharedState = Arc::new(Mutex::new(AppState {
         core,
@@ -840,10 +1792,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         selected_group: None,
         pending_danger: None,
         toast_seq: 0,
-        download_dir,
+        download_dir: download_dir.clone(),
+        downloads: initial_downloads,
+        torrents: initial_torrents,
+        download_notified: Default::default(),
+        torrent_notified: Default::default(),
+        confirm_cancel: None,
+        confirm_seq: 0,
+        pending_toast: None,
+        selected_download: None,
+        selected_torrent: None,
     }));
+    *state_slot.lock().unwrap() = Some(state.clone());
 
     app.set_lang(lang);
+    {
+        let st = state.lock().unwrap();
+        refresh_downloads(&app, &st);
+    }
     app.set_app_version(env!("CARGO_PKG_VERSION").into());
     app.set_download_dir(state.lock().unwrap().download_dir.clone().into());
     app.set_platform_label(lumen_core::device::platform_info().platform_label.into());
@@ -927,6 +1893,17 @@ mod tests {
         assert_eq!(lang_code(0), "en");
         assert_eq!(lang_from_code("uk"), Some(1));
         assert_eq!(lang_from_code("de"), None);
+    }
+
+    #[test]
+    fn formats_eta_in_three_languages() {
+        assert_eq!(format_eta(0, 100.0, 0), "");
+        assert_eq!(format_eta(100, 0.0, 0), "");
+        assert_eq!(format_eta(50, 100.0, 0), "ETA 1s");
+        assert_eq!(format_eta(3600, 100.0, 0), "ETA 36s");
+        assert_eq!(format_eta(6000, 100.0, 0), "ETA 1m 00s");
+        assert_eq!(format_eta(50, 100.0, 1), "ще 1 с");
+        assert_eq!(format_eta(6000, 100.0, 2), "ещё 1 мин 00 с");
     }
 
     #[test]

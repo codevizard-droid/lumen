@@ -571,3 +571,112 @@ impl Clone for Database {
         Self { pool: self.pool.clone() }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::{DownloadTask, ResolvedArtifact, TorrentTask};
+
+    #[tokio::test]
+    async fn download_task_persistence_roundtrip() {
+        let dir = std::env::temp_dir().join(format!("lumen-db-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let task = DownloadTask {
+            id: "task-1".into(),
+            title: "app.iso".into(),
+            url: "https://example.com/app.iso".into(),
+            total_bytes: 456,
+            downloaded_bytes: 0,
+            status: "queued".into(),
+            speed: 0.0,
+            path: dir.join("app.iso").to_string_lossy().to_string(),
+            error: None,
+            progress: 0.0,
+            artifact: Some(ResolvedArtifact {
+                url: "https://example.com/app.iso".into(),
+                filename: "app.iso".into(),
+                content_type: None,
+                size: Some(456),
+                risk: "safe".into(),
+            }),
+            retry_count: 0,
+            driver_hardware_id: None,
+            created_at: Some(Utc::now()),
+            completed_at: None,
+        };
+
+        {
+            let db = Database::open(&dir).await.unwrap();
+            db.save_download_task(&task).await.unwrap();
+            db.update_task_progress(&task.id, 123, 456, 12.5, "downloading", 27.0)
+                .await
+                .unwrap();
+        }
+
+        let db = Database::open(&dir).await.unwrap();
+        let loaded = db.get_download_task(&task.id).await.unwrap().unwrap();
+        assert_eq!(loaded.title, "app.iso");
+        assert_eq!(loaded.downloaded_bytes, 123);
+        assert_eq!(loaded.total_bytes, 456);
+        assert_eq!(loaded.status, "downloading");
+        assert_eq!(loaded.progress, 27.0);
+
+        db.mark_task_completed(&task.id).await.unwrap();
+        let loaded = db.get_download_task(&task.id).await.unwrap().unwrap();
+        assert_eq!(loaded.status, "completed");
+        assert_eq!(loaded.progress, 100.0);
+        assert!(loaded.completed_at.is_some());
+
+        drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn torrent_task_persistence_roundtrip() {
+        let dir = std::env::temp_dir().join(format!("lumen-db-torrent-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let task = TorrentTask {
+            id: "torrent-1".into(),
+            info_hash: "4af6fb7cbfb8771f98a92302693b31e863b89d3e".into(),
+            magnet_url: "magnet:?xt=urn:btih:4af6fb7cbfb8771f98a92302693b31e863b89d3e".into(),
+            name: "ubuntu.iso".into(),
+            total_size: 1024,
+            downloaded_bytes: 256,
+            uploaded_bytes: 0,
+            status: "downloading".into(),
+            error: None,
+            save_dir: dir.to_string_lossy().to_string(),
+            files_json: "[]".into(),
+            trackers_json: "[]".into(),
+            selected_files_json: "[]".into(),
+            peers_connected: 3,
+            peers_total: 9,
+            download_speed: 2048,
+            upload_speed: 0,
+            progress: 25.0,
+            created_at: Utc::now(),
+            started_at: Some(Utc::now()),
+            completed_at: None,
+            av_status: "pending".into(),
+            av_threat_name: None,
+            av_scanned_at: None,
+        };
+
+        {
+            let db = Database::open(&dir).await.unwrap();
+            db.save_torrent_task(&task).await.unwrap();
+        }
+
+        let db = Database::open(&dir).await.unwrap();
+        let loaded = db.get_torrent_task(&task.id).await.unwrap().unwrap();
+        assert_eq!(loaded.name, "ubuntu.iso");
+        assert_eq!(loaded.downloaded_bytes, 256);
+        assert_eq!(loaded.peers_connected, 3);
+        assert_eq!(loaded.progress, 25.0);
+        assert_eq!(loaded.created_at.timestamp(), task.created_at.timestamp());
+        assert!(loaded.started_at.is_some());
+
+        drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

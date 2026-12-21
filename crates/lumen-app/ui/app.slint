@@ -30,6 +30,47 @@ export struct TileRow {
     has-right: bool,
 }
 
+export struct DownloadItem {
+    id: string,
+    title: string,
+    status-label: string,
+    status-level: int,       // 0 neutral · 1 downloading · 2 completed · 3 paused · 4 failed · 5 cancelled
+    detail-label: string,    // speed / error / "Starting..."
+    size-label: string,
+    progress: float,
+    state: int,              // 0 queued · 1 downloading · 2 paused · 3 completed · 4 failed · 5 cancelled
+    confirming: bool,
+}
+
+export struct TorrentItem {
+    id: string,
+    name: string,
+    status-label: string,
+    status-level: int,
+    detail-label: string,
+    size-label: string,
+    progress: float,
+    state: int,              // 0 queued · 1 downloading · 2 paused · 3 seeding · 4 failed
+    peers-label: string,
+}
+
+export struct TorrentFileData {
+    index: int,
+    name: string,
+    size-label: string,
+    priority: int,
+    priority-label: string,
+    progress: float,
+    progress-label: string,
+}
+
+export struct TorrentPeerData {
+    ip: string,
+    client: string,
+    speeds: string,
+    progress: string,
+}
+
 export struct SourceData {
     source-label: string,
     detail: string,
@@ -88,7 +129,13 @@ component Icon inherits Path {
                                             ? "M 6 4 L 6 20 L 20 12 Z"
                                             : root.kind == 11
                                                 ? "M 12 3 L 19 6 L 19 11 C 19 16 16 19.5 12 21 C 8 19.5 5 16 5 11 L 5 6 Z M 9 12 L 11 14 L 15 10"
-                                                : "M 4 8 L 12 4 L 20 8 L 20 17 L 12 21 L 4 17 Z M 4 8 L 12 12 L 20 8 M 12 12 L 12 21";
+                                                : root.kind == 10
+                                                    ? "M 5 12.5 L 9.5 17 L 19 7"
+                                                    : root.kind == 12
+                                                        ? "M 12 2 L 15 5 L 19 4 L 18 8 L 22 12 L 18 16 L 19 20 L 15 19 L 12 22 L 9 19 L 5 20 L 6 16 L 2 12 L 6 8 L 5 4 L 9 5 Z"
+                                                        : root.kind == 13
+                                                            ? "M 12 12 A 4 4 0 1 0 12 4 A 4 4 0 1 0 12 12 Z M 4 21 C 4 16 8 14 12 14 C 16 14 20 16 20 21"
+                                                            : "M 4 8 L 12 4 L 20 8 L 20 17 L 12 21 L 4 17 Z M 4 8 L 12 12 L 20 8 M 12 12 L 12 21";
 }
 
 // ── Reusable controls ─────────────────────────────────────────────────────
@@ -1050,6 +1097,923 @@ component EmptyView inherits Rectangle {
     }
 }
 
+// ── Downloads list card ───────────────────────────────────────────────────
+component MiniButton inherits Rectangle {
+    in-out property <string> text;
+    in-out property <int> tone: 0; // 0 neutral · 1 green · 2 yellow · 4 blue · 5 red · 6 red solid
+    callback picked();
+
+    height: 28px;
+    border-radius: 9px;
+    background: root.tone == 6
+        ? (mb-ta.pressed ? #c85860 : mb-ta.has-hover ? #ee7d85 : #e06c75)
+        : root.tone == 5
+            ? (mb-ta.has-hover ? #e06c7533 : #e06c751a)
+            : root.tone == 4
+                ? (mb-ta.has-hover ? #8fb8f633 : #8fb8f61c)
+                : root.tone == 2
+                    ? (mb-ta.has-hover ? #e8c07d30 : #e8c07d1a)
+                    : root.tone == 1
+                        ? (mb-ta.has-hover ? #a8d8a030 : #a8d8a01a)
+                        : (mb-ta.has-hover ? #ffffff16 : #ffffff0b);
+    border-width: 1px;
+    border-color: root.tone == 6 ? transparent : root.tone == 5 ? #e06c7538 : root.tone == 4 ? #8fb8f638 : root.tone == 2 ? #e8c07d38 : root.tone == 1 ? #a8d8a038 : #ffffff16;
+    animate background { duration: 140ms; easing: ease-out; }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        alignment: center;
+        cross-axis-alignment: center;
+        Text {
+            text: root.text;
+            color: root.tone == 6 ? #171021 : root.tone == 5 ? #ee8f96 : root.tone == 4 ? #a9c7f7 : root.tone == 2 ? #e8c07d : root.tone == 1 ? #a8d8a0 : #b7accb;
+            font-size: 11px;
+            font-weight: 600;
+        }
+    }
+
+    mb-ta := TouchArea {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        mouse-cursor: pointer;
+        clicked => { root.picked(); }
+    }
+}
+
+component DownloadCard inherits Rectangle {
+    in-out property <int> lang: 0;
+    in-out property <DownloadItem> data;
+    callback pause();
+    callback resume();
+    callback cancel();
+    callback delete();
+    callback show();
+    property <bool> slide-on;
+
+    height: 112px;
+    border-radius: 18px;
+    background: #ffffff06;
+    border-width: 1px;
+    border-color: #ffffff10;
+
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 14px;
+        padding-top: 12px;
+        padding-bottom: 10px;
+        spacing: 6px;
+
+        HorizontalLayout {
+            spacing: 10px;
+            cross-axis-alignment: center;
+
+            Rectangle {
+                width: 32px;
+                height: 32px;
+                border-radius: 10px;
+                background: root.data.status-level == 2 ? #a8d8a01a : root.data.status-level == 4 ? #e06c751f : root.data.status-level == 3 ? #e8c07d1a : #c4a7e71f;
+                border-width: 1px;
+                border-color: root.data.status-level == 2 ? #a8d8a040 : root.data.status-level == 4 ? #e06c7550 : root.data.status-level == 3 ? #e8c07d45 : #c4a7e745;
+
+                Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 16px;
+                    height: 16px;
+                    kind: root.data.status-level == 2 ? 10 : 1;
+                    color: root.data.status-level == 2 ? #a8d8a0 : root.data.status-level == 4 ? #ee8f96 : root.data.status-level == 3 ? #e8c07d : #d9c9f2;
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Text {
+                    text: root.data.title;
+                    color: #f2ecfb;
+                    font-size: 13px;
+                    font-weight: 700;
+                    overflow: elide;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+                    Text {
+                        text: root.data.status-label;
+                        color: root.data.status-level == 1 ? #a9c7f7 : root.data.status-level == 2 ? #a8d8a0 : root.data.status-level == 3 ? #e8c07d : root.data.status-level == 4 ? #ee8f96 : #9c92b4;
+                        font-size: 11px;
+                        font-weight: 600;
+                    }
+                    Text {
+                        visible: root.data.detail-label != "";
+                        text: root.data.detail-label;
+                        color: #9c92b4;
+                        font-size: 11px;
+                        overflow: elide;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Text {
+                        visible: root.data.size-label != "";
+                        text: root.data.size-label;
+                        color: #9c92b4;
+                        font-size: 11px;
+                    }
+                }
+            }
+        }
+
+        // Progress bar with a soft moving highlight while downloading.
+        Rectangle {
+            height: 6px;
+            border-radius: 3px;
+            background: #ffffff0f;
+            clip: true;
+
+            Rectangle {
+                x: 0;
+                y: 0;
+                width: parent.width * clamp(root.data.progress, 0, 100) / 100;
+                height: parent.height;
+                border-radius: 3px;
+                background: @linear-gradient(90deg, #c4a7e7 0%, #8fb8f6 100%);
+                animate width { duration: 260ms; easing: ease-out; }
+
+                Rectangle {
+                    visible: root.data.state == 1;
+                    width: 46px;
+                    height: parent.height;
+                    x: root.slide-on ? parent.width - self.width : 0px;
+                    background: @linear-gradient(90deg, transparent 0%, #ffffff55 50%, transparent 100%);
+                    animate x { duration: 900ms; easing: ease-in-out; }
+                }
+                Timer {
+                    interval: 450ms;
+                    running: root.data.state == 1;
+                    triggered => { root.slide-on = !root.slide-on; }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: end;
+            cross-axis-alignment: center;
+
+            Rectangle { horizontal-stretch: 1; }
+
+            // Pause / Downloading
+            if root.data.state == 1 : MiniButton {
+                text: root.lang == 0 ? "Pause" : root.lang == 1 ? "Пауза" : "Пауза";
+                tone: 2;
+                picked => { root.pause(); }
+            }
+            // Resume / Paused / Failed
+            if root.data.state == 2 || root.data.state == 4 : MiniButton {
+                text: root.lang == 0 ? "Resume" : root.lang == 1 ? "Продовжити" : "Продолжить";
+                tone: 1;
+                picked => { root.resume(); }
+            }
+            // Show file / Completed
+            if root.data.state == 3 : MiniButton {
+                text: root.lang == 0 ? "Show file" : root.lang == 1 ? "Показати файл" : "Показать файл";
+                tone: 4;
+                picked => { root.show(); }
+            }
+            // Cancel with inline two-step confirmation
+            if root.data.state == 1 || root.data.state == 2 || root.data.state == 4 : MiniButton {
+                text: root.data.confirming
+                    ? (root.lang == 0 ? "Confirm cancel" : root.lang == 1 ? "Підтвердити" : "Подтвердить")
+                    : (root.lang == 0 ? "Cancel" : root.lang == 1 ? "Скасувати" : "Отмена");
+                tone: root.data.confirming ? 6 : 5;
+                picked => { root.cancel(); }
+            }
+            // Delete finished rows
+            if root.data.state == 3 || root.data.state == 4 || root.data.state == 5 : MiniButton {
+                text: root.lang == 0 ? "Delete" : root.lang == 1 ? "Видалити" : "Удалить";
+                tone: 0;
+                picked => { root.delete(); }
+            }
+        }
+    }
+
+}
+
+// ── Torrent card (inside Downloads view) ──────────────────────────────────
+component TorrentCard inherits Rectangle {
+    in-out property <int> lang: 0;
+    in-out property <TorrentItem> data;
+    callback pause();
+    callback resume();
+    callback details();
+    callback remove();
+
+    height: 118px;
+    border-radius: 18px;
+    background: #ffffff06;
+    border-width: 1px;
+    border-color: #ffffff10;
+
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 14px;
+        padding-top: 12px;
+        padding-bottom: 10px;
+        spacing: 6px;
+
+        HorizontalLayout {
+            spacing: 10px;
+            cross-axis-alignment: center;
+
+            Rectangle {
+                width: 32px;
+                height: 32px;
+                border-radius: 10px;
+                background: root.data.status-level == 3 ? #a8d8a01a : root.data.status-level == 4 ? #e06c751f : root.data.status-level == 2 ? #e8c07d1a : #8fb8f61f;
+                border-width: 1px;
+                border-color: root.data.status-level == 3 ? #a8d8a040 : root.data.status-level == 4 ? #e06c7550 : root.data.status-level == 2 ? #e8c07d45 : #8fb8f645;
+
+                Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 16px;
+                    height: 16px;
+                    kind: 12;
+                    color: root.data.status-level == 3 ? #a8d8a0 : root.data.status-level == 4 ? #ee8f96 : root.data.status-level == 2 ? #e8c07d : #a9c7f7;
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Text {
+                    text: root.data.name;
+                    color: #f2ecfb;
+                    font-size: 13px;
+                    font-weight: 700;
+                    overflow: elide;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+                    Text {
+                        text: root.data.status-label;
+                        color: root.data.status-level == 3 ? #a8d8a0 : root.data.status-level == 4 ? #ee8f96 : root.data.status-level == 2 ? #e8c07d : #a9c7f7;
+                        font-size: 11px;
+                        font-weight: 600;
+                    }
+                    Text {
+                        visible: root.data.detail-label != "";
+                        text: root.data.detail-label;
+                        color: #9c92b4;
+                        font-size: 11px;
+                        overflow: elide;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Text {
+                        visible: root.data.size-label != "";
+                        text: root.data.size-label;
+                        color: #9c92b4;
+                        font-size: 11px;
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 6px;
+            border-radius: 3px;
+            background: #ffffff0f;
+            clip: true;
+            Rectangle {
+                x: 0;
+                y: 0;
+                width: parent.width * clamp(root.data.progress, 0, 100) / 100;
+                height: parent.height;
+                border-radius: 3px;
+                background: @linear-gradient(90deg, #c4a7e7 0%, #8fb8f6 100%);
+                animate width { duration: 260ms; easing: ease-out; }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 6px;
+            cross-axis-alignment: center;
+
+            Text {
+                text: root.data.peers-label;
+                color: #8f84a8;
+                font-size: 10px;
+            }
+            Rectangle { horizontal-stretch: 1; }
+
+            MiniButton {
+                text: root.lang == 0 ? "Details" : root.lang == 1 ? "Деталі" : "Подробнее";
+                tone: 0;
+                picked => { root.details(); }
+            }
+            if root.data.state == 1 : MiniButton {
+                text: root.lang == 0 ? "Pause" : root.lang == 1 ? "Пауза" : "Пауза";
+                tone: 2;
+                picked => { root.pause(); }
+            }
+            if root.data.state == 0 || root.data.state == 2 || root.data.state == 4 : MiniButton {
+                text: root.lang == 0 ? "Resume" : root.lang == 1 ? "Продовжити" : "Продолжить";
+                tone: 1;
+                picked => { root.resume(); }
+            }
+            MiniButton {
+                text: root.lang == 0 ? "Remove" : root.lang == 1 ? "Видалити" : "Удалить";
+                tone: 5;
+                picked => { root.remove(); }
+            }
+        }
+    }
+}
+
+// ── Downloads view ────────────────────────────────────────────────────────
+component DownloadsView inherits Rectangle {
+    in-out property <int> lang: 0;
+    in-out property <string> download-dir;
+    in-out property <[DownloadItem]> downloads;
+    in-out property <[TorrentItem]> torrents;
+    callback pause-download(string);
+    callback resume-download(string);
+    callback cancel-download(string);
+    callback delete-download(string);
+    callback show-download(string);
+    callback pause-torrent(string);
+    callback resume-torrent(string);
+    callback remove-torrent(string);
+    callback details-torrent(string);
+
+    property <bool> empty: root.downloads.length == 0 && root.torrents.length == 0;
+
+    VerticalLayout {
+        padding: 0;
+        spacing: 0;
+
+        HorizontalLayout {
+            spacing: 12px;
+            cross-axis-alignment: center;
+
+            VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: root.lang == 0 ? "Downloads" : root.lang == 1 ? "Завантаження" : "Загрузки";
+                    color: #f2ecfb;
+                    font-size: 24px;
+                    font-weight: 700;
+                }
+                Text {
+                    text: (root.lang == 0 ? "Saved to " : root.lang == 1 ? "Зберігається в " : "Сохраняется в ") + root.download-dir;
+                    color: #9c92b4;
+                    font-size: 13px;
+                    overflow: elide;
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+
+        Rectangle { height: 16px; }
+
+        // Empty state
+        if root.empty : Rectangle {
+            vertical-stretch: 1;
+            border-radius: 22px;
+            background: #ffffff05;
+            border-width: 1px;
+            border-color: #ffffff0d;
+
+            VerticalLayout {
+                alignment: center;
+                cross-axis-alignment: center;
+                padding: 30px;
+                spacing: 13px;
+
+                Rectangle {
+                    width: 78px;
+                    height: 78px;
+                    border-radius: 24px;
+                    background: @linear-gradient(135deg, #c4a7e72b 0%, #8fb8f61f 55%, #a8d8a017 100%);
+                    border-width: 1px;
+                    border-color: #ffffff1c;
+                    drop-shadow-blur: 30px;
+                    drop-shadow-color: #8fb8f636;
+                    Icon {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: 34px;
+                        height: 34px;
+                        kind: 1;
+                        color: #d9c9f2;
+                    }
+                }
+                Text {
+                    horizontal-alignment: center;
+                    text: root.lang == 0 ? "No downloads yet" : root.lang == 1 ? "Завантажень ще немає" : "Загрузок пока нет";
+                    color: #f2ecfb;
+                    font-size: 22px;
+                    font-weight: 700;
+                }
+                Text {
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                    width: parent.width > 560px ? 500px : parent.width - 40px;
+                    text: root.lang == 0
+                        ? "Search for something and hit Download. Progress, speed and pause controls will appear here."
+                        : root.lang == 1
+                            ? "Знайдіть файл і натисніть «Завантажити». Тут з'являться прогрес, швидкість і керування."
+                            : "Найдите файл и нажмите «Скачать». Здесь появятся прогресс, скорость и управление.";
+                    color: #9c92b4;
+                    font-size: 13px;
+                }
+            }
+        }
+
+        if !root.empty : Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+
+            dl-flick := Flickable {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+
+                VerticalLayout {
+                    width: dl-flick.width;
+                    spacing: 10px;
+                    padding-bottom: 16px;
+
+                    for item in root.downloads : DownloadCard {
+                        lang: root.lang;
+                        data: item;
+                        pause => { root.pause-download(item.id); }
+                        resume => { root.resume-download(item.id); }
+                        cancel => { root.cancel-download(item.id); }
+                        delete => { root.delete-download(item.id); }
+                        show => { root.show-download(item.id); }
+                    }
+
+                    for item in root.torrents : TorrentCard {
+                        lang: root.lang;
+                        data: item;
+                        pause => { root.pause-torrent(item.id); }
+                        resume => { root.resume-torrent(item.id); }
+                        details => { root.details-torrent(item.id); }
+                        remove => { root.remove-torrent(item.id); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ── Torrent details dialog ────────────────────────────────────────────────
+component DetailsTab inherits Rectangle {
+    in-out property <string> text;
+    in-out property <bool> active: false;
+    callback picked();
+
+    height: 36px;
+    background: transparent;
+
+    Text {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        text: root.text;
+        color: root.active ? #d9c9f2 : dt-ta.has-hover ? #e7dff5 : #8f84a8;
+        font-size: 13px;
+        font-weight: root.active ? 700 : 600;
+    }
+    Rectangle {
+        x: 0;
+        y: parent.height - 2px;
+        width: parent.width;
+        height: 2px;
+        border-radius: 1px;
+        background: @linear-gradient(90deg, #c4a7e7 0%, #8fb8f6 100%);
+        opacity: root.active ? 1 : 0;
+        animate opacity { duration: 150ms; easing: ease-out; }
+    }
+    dt-ta := TouchArea {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        mouse-cursor: pointer;
+        clicked => { root.picked(); }
+    }
+}
+
+component TorrentDetailsDialog inherits Rectangle {
+    in-out property <bool> shown: false;
+    in-out property <int> lang: 0;
+    in-out property <string> name;
+    in-out property <string> subtitle;
+    in-out property <string> status-label;
+    in-out property <int> status-level: 1;
+    in-out property <string> stats;
+    in-out property <string> av-label;
+    in-out property <int> av-level: 0; // 0 none · 1 clean · 2 threat · 3 scanning
+    in-out property <int> tab: 0;
+    in-out property <[TorrentFileData]> files;
+    in-out property <[TorrentPeerData]> peers;
+    in-out property <[string]> trackers;
+    in-out property <int> state: 1;
+    callback closed();
+    callback tab-picked(int);
+    callback pause();
+    callback resume();
+    callback cancel();
+    callback priority(int, int);
+
+    x: 0;
+    y: 0;
+    width: 100%;
+    height: 100%;
+    background: #07050cdb;
+    opacity: root.shown ? 1 : 0;
+    animate opacity { duration: 190ms; easing: ease-out; }
+
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        clicked => { root.closed(); }
+    }
+
+    Rectangle {
+        width: 660px;
+        height: 520px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 + (root.shown ? 0px : 16px);
+        border-radius: 24px;
+        background: @linear-gradient(160deg, #221a36f7 0%, #161221f8 60%, #14111df8 100%);
+        border-width: 1px;
+        border-color: #ffffff24;
+        drop-shadow-blur: 44px;
+        drop-shadow-color: #000000b0;
+        animate y { duration: 220ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+
+        TouchArea {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+        }
+
+        VerticalLayout {
+            padding-left: 22px;
+            padding-right: 22px;
+            padding-top: 18px;
+            padding-bottom: 16px;
+            spacing: 0px;
+
+            // Header
+            HorizontalLayout {
+                spacing: 12px;
+                cross-axis-alignment: center;
+
+                Rectangle {
+                    width: 42px;
+                    height: 42px;
+                    border-radius: 13px;
+                    background: #8fb8f61f;
+                    border-width: 1px;
+                    border-color: #8fb8f640;
+                    Icon {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: 21px;
+                        height: 21px;
+                        kind: 12;
+                        color: #a9c7f7;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 3px;
+                    Text {
+                        text: root.name;
+                        color: #f6f0ff;
+                        font-size: 17px;
+                        font-weight: 700;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.subtitle;
+                        color: #9c92b4;
+                        font-size: 11px;
+                        overflow: elide;
+                    }
+                }
+                Rectangle {
+                    width: 32px;
+                    height: 32px;
+                    border-radius: 10px;
+                    background: td-close.has-hover ? #ffffff12 : #ffffff08;
+                    border-width: 1px;
+                    border-color: #ffffff14;
+                    Text {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        text: "✕";
+                        color: td-close.has-hover ? #f2ecfb : #9c92b4;
+                        font-size: 12px;
+                    }
+                    td-close := TouchArea {
+                        x: 0;
+                        y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        mouse-cursor: pointer;
+                        clicked => { root.closed(); }
+                    }
+                }
+            }
+
+            Rectangle { height: 12px; }
+
+            // Status bar
+            Rectangle {
+                height: 38px;
+                border-radius: 12px;
+                background: #ffffff07;
+                border-width: 1px;
+                border-color: #ffffff0f;
+
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 10px;
+                    cross-axis-alignment: center;
+
+                    Rectangle {
+                        height: 22px;
+                        border-radius: 11px;
+                        background: root.status-level == 3 ? #a8d8a01f : root.status-level == 4 ? #e06c7522 : root.status-level == 2 ? #e8c07d1f : #8fb8f61f;
+                        border-width: 1px;
+                        border-color: root.status-level == 3 ? #a8d8a04a : root.status-level == 4 ? #e06c7555 : root.status-level == 2 ? #e8c07d45 : #8fb8f64a;
+                        HorizontalLayout {
+                            padding-left: 9px;
+                            padding-right: 9px;
+                            alignment: center;
+                            cross-axis-alignment: center;
+                            Text {
+                                text: root.status-label;
+                                color: root.status-level == 3 ? #a8d8a0 : root.status-level == 4 ? #ee8f96 : root.status-level == 2 ? #e8c07d : #a9c7f7;
+                                font-size: 10px;
+                                font-weight: 700;
+                                letter-spacing: 0.5px;
+                            }
+                        }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.stats;
+                        color: #9c92b4;
+                        font-size: 11px;
+                        overflow: elide;
+                    }
+                    Text {
+                        visible: root.av-label != "";
+                        text: root.av-label;
+                        color: root.av-level == 1 ? #a8d8a0 : root.av-level == 2 ? #ee8f96 : root.av-level == 3 ? #e8c07d : #9c92b4;
+                        font-size: 11px;
+                        font-weight: 600;
+                    }
+                }
+            }
+
+            Rectangle { height: 6px; }
+
+            // Tabs
+            HorizontalLayout {
+                height: 36px;
+                spacing: 22px;
+
+                DetailsTab {
+                    text: root.lang == 0 ? "Files" : root.lang == 1 ? "Файли" : "Файлы";
+                    active: root.tab == 0;
+                    picked => { root.tab-picked(0); }
+                }
+                DetailsTab {
+                    text: root.lang == 0 ? "Peers" : root.lang == 1 ? "Піри" : "Пиры";
+                    active: root.tab == 1;
+                    picked => { root.tab-picked(1); }
+                }
+                DetailsTab {
+                    text: root.lang == 0 ? "Trackers" : root.lang == 1 ? "Трекери" : "Трекеры";
+                    active: root.tab == 2;
+                    picked => { root.tab-picked(2); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+
+            Rectangle {
+                height: 1px;
+                background: #ffffff12;
+            }
+
+            Rectangle { height: 10px; }
+
+            // Tab content
+            Rectangle {
+                vertical-stretch: 1;
+                clip: true;
+
+                td-flick := Flickable {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+
+                    VerticalLayout {
+                        width: td-flick.width;
+                        spacing: 8px;
+                        padding-bottom: 8px;
+
+                        if root.tab == 0 : VerticalLayout {
+                            spacing: 6px;
+                            for file in root.files : Rectangle {
+                                height: 52px;
+                                border-radius: 12px;
+                                background: #ffffff06;
+                                border-width: 1px;
+                                border-color: #ffffff0d;
+
+                                HorizontalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 10px;
+                                    spacing: 10px;
+                                    cross-axis-alignment: center;
+
+                                    Icon { kind: 8; color: #b9a9d6; width: 17px; height: 17px; }
+
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 3px;
+                                        Text {
+                                            text: file.name;
+                                            color: #e7dff5;
+                                            font-size: 12px;
+                                            font-weight: 600;
+                                            overflow: elide;
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            Text { text: file.size-label; color: #8f84a8; font-size: 10px; }
+                                            Text {
+                                                text: file.priority-label;
+                                                color: file.priority == 0 ? #ee8f96 : file.priority == 1 ? #e8c07d : file.priority == 2 ? #a9c7f7 : #a8d8a0;
+                                                font-size: 10px;
+                                                font-weight: 600;
+                                            }
+                                            Rectangle { horizontal-stretch: 1; }
+                                        }
+                                    }
+
+                                    Text {
+                                        text: file.progress-label;
+                                        color: #d9d0ea;
+                                        font-size: 12px;
+                                        font-weight: 600;
+                                    }
+
+                                    // Priority picker
+                                    HorizontalLayout {
+                                        spacing: 3px;
+                                        for p in 4 : Rectangle {
+                                            width: 22px;
+                                            height: 22px;
+                                            border-radius: 6px;
+                                            background: file.priority == p ? #c4a7e733 : p-ta.has-hover ? #ffffff12 : #ffffff08;
+                                            border-width: 1px;
+                                            border-color: file.priority == p ? #c4a7e788 : #ffffff12;
+                                            Text {
+                                                x: (parent.width - self.width) / 2;
+                                                y: (parent.height - self.height) / 2;
+                                                text: p == 0 ? "✕" : p == 1 ? "1" : p == 2 ? "2" : "3";
+                                                color: file.priority == p ? #f6f0ff : #8f84a8;
+                                                font-size: 10px;
+                                                font-weight: 700;
+                                            }
+                                            p-ta := TouchArea {
+                                                x: 0;
+                                                y: 0;
+                                                width: parent.width;
+                                                height: parent.height;
+                                                mouse-cursor: pointer;
+                                                clicked => { root.priority(file.index, p); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.tab == 1 : VerticalLayout {
+                            spacing: 6px;
+                            if root.peers.length == 0 : Text {
+                                text: root.lang == 0 ? "No peers connected" : root.lang == 1 ? "Немає підключених пірів" : "Нет подключённых пиров";
+                                color: #8f84a8;
+                                font-size: 12px;
+                                horizontal-alignment: center;
+                            }
+                            for peer in root.peers : Rectangle {
+                                height: 48px;
+                                border-radius: 12px;
+                                background: #ffffff06;
+                                border-width: 1px;
+                                border-color: #ffffff0d;
+                                HorizontalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 12px;
+                                    spacing: 10px;
+                                    cross-axis-alignment: center;
+                                    Icon { kind: 13; color: #b9a9d6; width: 16px; height: 16px; }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 2px;
+                                        Text { text: peer.ip; color: #e7dff5; font-size: 12px; font-weight: 600; }
+                                        Text { text: peer.client; color: #8f84a8; font-size: 10px; overflow: elide; }
+                                    }
+                                    Text { text: peer.speeds; color: #9c92b4; font-size: 10px; }
+                                    Text { text: peer.progress; color: #a8d8a0; font-size: 11px; font-weight: 600; }
+                                }
+                            }
+                        }
+
+                        if root.tab == 2 : VerticalLayout {
+                            spacing: 6px;
+                            if root.trackers.length == 0 : Text {
+                                text: root.lang == 0 ? "No trackers · DHT/PEX only" : root.lang == 1 ? "Немає трекерів · лише DHT/PEX" : "Нет трекеров · только DHT/PEX";
+                                color: #8f84a8;
+                                font-size: 12px;
+                                horizontal-alignment: center;
+                            }
+                            for tracker in root.trackers : Rectangle {
+                                height: 38px;
+                                border-radius: 11px;
+                                background: #ffffff06;
+                                border-width: 1px;
+                                border-color: #ffffff0d;
+                                HorizontalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 12px;
+                                    spacing: 10px;
+                                    cross-axis-alignment: center;
+                                    Text { horizontal-stretch: 1; text: tracker; color: #e7dff5; font-size: 11px; overflow: elide; }
+                                    Text { text: root.lang == 0 ? "Active" : root.lang == 1 ? "Активний" : "Активен"; color: #a8d8a0; font-size: 10px; font-weight: 600; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle { height: 10px; }
+
+            // Footer actions
+            HorizontalLayout {
+                spacing: 8px;
+                cross-axis-alignment: center;
+
+                MiniButton {
+                    height: 30px;
+                    text: root.lang == 0 ? "Close" : root.lang == 1 ? "Закрити" : "Закрыть";
+                    tone: 0;
+                    picked => { root.closed(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if root.state == 1 || root.state == 3 : MiniButton {
+                    height: 30px;
+                    text: root.lang == 0 ? "Pause" : root.lang == 1 ? "Пауза" : "Пауза";
+                    tone: 2;
+                    picked => { root.pause(); }
+                }
+                if root.state == 0 || root.state == 2 || root.state == 4 : MiniButton {
+                    height: 30px;
+                    text: root.lang == 0 ? "Resume" : root.lang == 1 ? "Продовжити" : "Продолжить";
+                    tone: 1;
+                    picked => { root.resume(); }
+                }
+                MiniButton {
+                    height: 30px;
+                    text: root.lang == 0 ? "Remove" : root.lang == 1 ? "Видалити" : "Удалить";
+                    tone: 5;
+                    picked => { root.cancel(); }
+                }
+            }
+        }
+    }
+}
+
 // ── Settings view ─────────────────────────────────────────────────────────
 component AboutRow inherits Rectangle {
     in-out property <string> label;
@@ -1908,6 +2872,25 @@ export component AppWindow inherits Window {
     // Toast.
     in-out property <bool> toast-visible: false;
     in-out property <string> toast-text;
+    in-out property <int> data-tick: 0;
+    // Downloads (Stage 4).
+    in-out property <[DownloadItem]> downloads;
+    in-out property <[TorrentItem]> torrents;
+    // Torrent details dialog.
+    in-out property <bool> details-open: false;
+    in-out property <bool> details-rendered: false;
+    in-out property <string> details-name;
+    in-out property <string> details-subtitle;
+    in-out property <string> details-status;
+    in-out property <int> details-status-level: 1;
+    in-out property <string> details-stats;
+    in-out property <string> details-av;
+    in-out property <int> details-av-level: 0;
+    in-out property <int> details-tab: 0;
+    in-out property <int> details-torrent-state: 1;
+    in-out property <[TorrentFileData]> details-files;
+    in-out property <[TorrentPeerData]> details-peers;
+    in-out property <[string]> details-trackers;
     // Closes the dialog 220 ms after `dialog-open` flips false, so the exit
     // animation can finish before the overlay is removed from rendering.
     property <bool> dialog-exit-timer: !root.dialog-open && root.dialog-rendered;
@@ -1929,6 +2912,12 @@ export component AppWindow inherits Window {
         running: root.risk-exit-timer;
         triggered => { root.risk-rendered = false; }
     }
+    property <bool> details-exit-timer: !root.details-open && root.details-rendered;
+    Timer {
+        interval: 220ms;
+        running: root.details-exit-timer;
+        triggered => { root.details-rendered = false; }
+    }
 
     callback search-requested(string, int);
     callback query-changed(string);
@@ -1938,6 +2927,22 @@ export component AppWindow inherits Window {
     callback risk-confirm();
     callback risk-cancel();
     callback lang-changed(int);
+    // Downloads / torrents.
+    callback pause-download(string);
+    callback resume-download(string);
+    callback cancel-download(string);
+    callback delete-download(string);
+    callback show-download(string);
+    callback pause-torrent(string);
+    callback resume-torrent(string);
+    callback remove-torrent(string);
+    callback open-torrent-details(string);
+    callback details-tab-picked(int);
+    callback details-pause();
+    callback details-resume();
+    callback details-cancel();
+    callback details-priority(int, int);
+    callback background-tick();
 
     title: "Lumen — Universal Search";
     preferred-width: 1200px;
@@ -1953,6 +2958,18 @@ export component AppWindow inherits Window {
         running: !root.launched;
         triggered => { root.launched = true; }
     }
+
+    // Periodic tick: cancel-confirmation expiry and torrent details refresh.
+    Timer {
+        interval: 500ms;
+        running: true;
+        triggered => { root.background-tick(); }
+    }
+
+    // Woken by lumen-core events from background tasks (download/torrent
+    // progress). Assigning `data-tick` from any thread re-evaluates this
+    // binding on the UI thread, which refreshes the visible lists.
+    changed data-tick => { root.background-tick(); }
 
     Rectangle {
         HorizontalLayout {
@@ -2218,7 +3235,7 @@ export component AppWindow inherits Window {
                         open-group(idx) => { root.open-group(idx); }
                     }
 
-                    EmptyView {
+                    DownloadsView {
                         x: 0;
                         y: root.current-view == 1 ? 0px : 10px;
                         width: parent.width;
@@ -2227,29 +3244,19 @@ export component AppWindow inherits Window {
                         opacity: root.current-view == 1 ? 1 : 0;
                         animate opacity { duration: 200ms; easing: ease-out; }
                         animate y { duration: 200ms; easing: ease-out; }
-                        heading: root.lang == 0 ? "Downloads" : root.lang == 1 ? "Завантаження" : "Загрузки";
-                        heading-sub: root.lang == 0
-                            ? "Files in the queue and completed downloads"
-                            : root.lang == 1
-                                ? "Файли в черзі та завершені завантаження"
-                                : "Файлы в очереди и завершённые загрузки";
-                        badge: root.lang == 0 ? "Soon" : root.lang == 1 ? "Незабаром" : "Скоро";
-                        icon-kind: 1;
-                        title: root.lang == 0
-                            ? "No downloads yet"
-                            : root.lang == 1
-                                ? "Завантажень ще немає"
-                                : "Загрузок пока нет";
-                        body: root.lang == 0
-                            ? "Downloads with live progress, speed and pause will appear here."
-                            : root.lang == 1
-                                ? "Тут з'являться завантаження з прогресом, швидкістю та паузою."
-                                : "Здесь появятся загрузки с прогрессом, скоростью и паузой.";
-                        hint: root.lang == 0
-                            ? "Supports HTTP(S) and BitTorrent"
-                            : root.lang == 1
-                                ? "Підтримка HTTP(S) і BitTorrent"
-                                : "Поддержка HTTP(S) и BitTorrent";
+                        lang: root.lang;
+                        download-dir: root.download-dir;
+                        downloads: root.downloads;
+                        torrents: root.torrents;
+                        pause-download(id) => { root.pause-download(id); }
+                        resume-download(id) => { root.resume-download(id); }
+                        cancel-download(id) => { root.cancel-download(id); }
+                        delete-download(id) => { root.delete-download(id); }
+                        show-download(id) => { root.show-download(id); }
+                        pause-torrent(id) => { root.pause-torrent(id); }
+                        resume-torrent(id) => { root.resume-torrent(id); }
+                        remove-torrent(id) => { root.remove-torrent(id); }
+                        details-torrent(id) => { root.open-torrent-details(id); }
                     }
 
                     EmptyView {
@@ -2454,6 +3461,34 @@ export component AppWindow inherits Window {
             filename: root.risk-filename;
             cancelled => { root.risk-cancel(); }
             confirmed => { root.risk-confirm(); }
+        }
+
+        TorrentDetailsDialog {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            shown: root.details-open;
+            visible: root.details-rendered;
+            lang: root.lang;
+            name: root.details-name;
+            subtitle: root.details-subtitle;
+            status-label: root.details-status;
+            status-level: root.details-status-level;
+            stats: root.details-stats;
+            av-label: root.details-av;
+            av-level: root.details-av-level;
+            tab: root.details-tab;
+            files: root.details-files;
+            peers: root.details-peers;
+            trackers: root.details-trackers;
+            state: root.details-torrent-state;
+            closed => { root.details-open = false; }
+            tab-picked(t) => { root.details-tab = t; root.details-tab-picked(t); }
+            pause => { root.details-pause(); }
+            resume => { root.details-resume(); }
+            cancel => { root.details-cancel(); }
+            priority(idx, p) => { root.details-priority(idx, p); }
         }
 
         // Toast
