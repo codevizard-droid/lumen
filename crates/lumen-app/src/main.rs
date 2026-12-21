@@ -6,6 +6,8 @@ use lumen_core::events::{DriverLogEvent, DriverStatusEvent, EventSink};
 use lumen_core::installer::InstallPlan;
 use lumen_core::inventory::{InstalledApp, InventoryResult};
 use lumen_core::search::driver::DriverDetail;
+use lumen_core::settings::{self, AppSettings};
+use lumen_core::updater::{self, LumenUpdateInfo};
 use lumen_core::updates::{SoftwareUpdate, UpdateCheckResult};
 use lumen_core::models::{
     DownloadTask, FileGroup, GroupKind, ResolvedArtifact, SourceOption, TorrentTask, TrustLevel,
@@ -74,6 +76,9 @@ impl EventSink for UiEvents {
                         }
                     };
                     st.pending_toast = Some(message);
+                    if task.status == "completed" && st.settings.auto_open_downloads {
+                        open_folder_detached(&st.download_dir);
+                    }
                 }
             }
         }
@@ -215,6 +220,18 @@ struct AppState {
     history: Vec<SearchHistoryEntry>,
     history_loaded: bool,
     history_loading: bool,
+    // Settings & auto-update (Stage 6).
+    settings: AppSettings,
+    settings_draft_dir: String,
+    update_checking: bool,
+    update_info: Option<LumenUpdateInfo>,
+    update_dialog_open: bool,
+    update_dialog_rendered: bool,
+    update_installing: bool,
+    update_progress: f32,
+    update_progress_label: String,
+    update_status: String,
+    update_error: String,
 }
 
 type SharedState = Arc<Mutex<AppState>>;
@@ -255,6 +272,7 @@ fn lang_code(lang: i32) -> &'static str {
     }
 }
 
+#[cfg(test)]
 fn lang_from_code(code: &str) -> Option<i32> {
     match code {
         "en" => Some(0),
@@ -1370,24 +1388,14 @@ fn wire(ui: &AppWindow, state: &SharedState) {
             let Some(ui) = ui_weak.upgrade() else { return };
             let mut st = state.lock().unwrap();
             st.lang = lang;
-            if !st.groups.is_empty() {
-                refresh_tiles(&ui, &mut st);
-            }
-            if st.selected_group.is_some() {
-                populate_sources(&ui, &mut st);
-            }
+            st.settings.language = AppSettings::language_code(lang).to_string();
             let core = st.core.clone();
             let rt = st.rt.clone();
             let code = lang_code(lang).to_string();
             rt.spawn(async move {
                 let _ = core.db.set_setting("language", &code).await;
             });
-            refresh_downloads(&ui, &st);
-            apply_drivers_view(&ui, &st);
-            apply_install_dialog(&ui, &st);
-            apply_updates_view(&ui, &st);
-            apply_inventory_view(&ui, &st);
-            apply_history_view(&ui, &st);
+            reproject_language(&ui, &mut st);
         });
     }
 
@@ -1999,6 +2007,65 @@ fn wire(ui: &AppWindow, state: &SharedState) {
         let state = state.clone();
         ui.on_history_clear(move || {
             clear_history(ui_weak.clone(), state.clone());
+        });
+    }
+
+    // ── Settings & auto-update (Stage 6) ─────────────────────────────────
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_settings_save(move |dir, concurrency, auto_open| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            save_settings(&ui, &state, dir.to_string(), concurrency, auto_open);
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_settings_reset(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            reset_settings(&ui, &state);
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_settings_check_updates(move || {
+            check_updates(ui_weak.clone(), state.clone(), true);
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_settings_open_about(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            {
+                let st = state.lock().unwrap();
+                apply_settings_view(&ui, &st);
+            }
+            ui.set_dialog_rendered(true);
+            ui.set_dialog_open(true);
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_update_install(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            install_update(&ui, &state);
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_update_closed(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let mut st = state.lock().unwrap();
+            if st.update_installing {
+                return;
+            }
+            st.update_dialog_open = false;
+            apply_update_dialog(&ui, &st);
         });
     }
 }
@@ -3058,8 +3125,425 @@ fn handle_view_changed(ui: &AppWindow, state: &SharedState, view: i32) {
         5 => {
             refresh_history(ui_weak, state.clone());
         }
+        6 => {
+            let st = state.lock().unwrap();
+            apply_settings_view(ui, &st);
+            apply_update_dialog(ui, &st);
+        }
         _ => {}
     }
+}
+
+
+// ── Stage 6: settings and auto-update ─────────────────────────────────────
+
+fn open_folder_detached(path: &str) {
+    let path = if path.trim().is_empty() {
+        lumen_core::downloader::default_download_dir()
+    } else {
+        path.to_string()
+    };
+    #[cfg(target_os = "linux")]
+    let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+    #[cfg(target_os = "windows")]
+    let _ = std::process::Command::new("explorer").arg(path).spawn();
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg(path).spawn();
+}
+
+fn effective_download_dir(settings: &AppSettings) -> String {
+    let dir = settings.download_dir.trim();
+    if dir.is_empty() {
+        lumen_core::downloader::default_download_dir()
+    } else {
+        dir.to_string()
+    }
+}
+
+fn apply_settings_view(ui: &AppWindow, st: &AppState) {
+    ui.set_settings_download_dir(st.settings_draft_dir.clone().into());
+    ui.set_settings_default_dir(lumen_core::downloader::default_download_dir().into());
+    ui.set_settings_concurrency(st.settings.concurrent_downloads as i32);
+    ui.set_settings_auto_open(st.settings.auto_open_downloads);
+    ui.set_update_checking(st.update_checking);
+}
+
+fn update_status_text(status: &str, lang: i32) -> &'static str {
+    match (status, lang) {
+        ("downloading", 1) => "Завантаження оновлення…",
+        ("downloading", 2) => "Загрузка обновления…",
+        ("downloading", _) => "Downloading update…",
+        ("installing", 1) => "Встановлення оновлення…",
+        ("installing", 2) => "Установка обновления…",
+        ("installing", _) => "Installing update…",
+        ("restarting", 1) => "Перезапуск Lumen…",
+        ("restarting", 2) => "Перезапуск Lumen…",
+        ("restarting", _) => "Restarting Lumen…",
+        (_, 1) => "Завантаження оновлення…",
+        (_, 2) => "Загрузка обновления…",
+        _ => "Downloading update…",
+    }
+}
+
+fn apply_update_dialog(ui: &AppWindow, st: &AppState) {
+    ui.set_update_open(st.update_dialog_open);
+    ui.set_update_rendered(st.update_dialog_rendered);
+    if let Some(info) = &st.update_info {
+        ui.set_update_version(info.version.clone().into());
+        ui.set_update_current_version(info.current_version.clone().into());
+        ui.set_update_notes(info.notes.clone().unwrap_or_default().into());
+    } else {
+        ui.set_update_version("".into());
+        ui.set_update_current_version(env!("CARGO_PKG_VERSION").into());
+        ui.set_update_notes("".into());
+    }
+    ui.set_update_installing(st.update_installing);
+    ui.set_update_progress(st.update_progress);
+    ui.set_update_progress_label(st.update_progress_label.clone().into());
+    ui.set_update_status_label(update_status_text(&st.update_status, st.lang).into());
+    ui.set_update_error(st.update_error.clone().into());
+}
+
+fn format_update_progress(downloaded: u64, total: Option<u64>) -> (f32, String) {
+    let downloaded_label = format_bytes(Some(downloaded));
+    match total.filter(|total| *total > 0) {
+        Some(total) => {
+            let fraction = (downloaded as f64 / total as f64).clamp(0.0, 1.0) as f32;
+            let label = format!(
+                "{} / {} · {}%",
+                downloaded_label,
+                format_bytes(Some(total)),
+                (fraction * 100.0).round() as i32
+            );
+            (fraction, label)
+        }
+        None => (0.0, downloaded_label),
+    }
+}
+
+fn reproject_language(ui: &AppWindow, st: &mut AppState) {
+    if !st.groups.is_empty() {
+        refresh_tiles(ui, st);
+    }
+    if st.selected_group.is_some() {
+        populate_sources(ui, st);
+    }
+    refresh_downloads(ui, st);
+    apply_drivers_view(ui, st);
+    apply_install_dialog(ui, st);
+    apply_updates_view(ui, st);
+    apply_inventory_view(ui, st);
+    apply_history_view(ui, st);
+    apply_settings_view(ui, st);
+    apply_update_dialog(ui, st);
+}
+
+fn check_updates(ui_weak: slint::Weak<AppWindow>, state: SharedState, manual: bool) {
+    let rt = {
+        let mut st = state.lock().unwrap();
+        if st.update_checking || st.update_installing {
+            return;
+        }
+        st.update_checking = true;
+        if let Some(ui) = ui_weak.upgrade() {
+            apply_settings_view(&ui, &st);
+        }
+        st.rt.clone()
+    };
+    let shared = state.clone();
+    rt.spawn(async move {
+        let result = updater::check_lumen_update(env!("CARGO_PKG_VERSION")).await;
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let mut toast = None;
+            {
+                let mut st = shared.lock().unwrap();
+                let lang = st.lang;
+                st.update_checking = false;
+                match result {
+                    Ok(Some(info)) => {
+                        st.update_info = Some(info);
+                        st.update_installing = false;
+                        st.update_progress = 0.0;
+                        st.update_progress_label.clear();
+                        st.update_status.clear();
+                        st.update_error.clear();
+                        st.update_dialog_rendered = true;
+                        st.update_dialog_open = true;
+                        apply_update_dialog(&ui, &st);
+                    }
+                    Ok(None) => {
+                        if manual {
+                            toast = Some(
+                                match lang {
+                                    1 => "Lumen оновлено до останньої версії",
+                                    2 => "Lumen обновлён до последней версии",
+                                    _ => "Lumen is up to date",
+                                }
+                                .to_string(),
+                            );
+                        }
+                    }
+                    Err(_error) => {
+                        if manual {
+                            toast = Some(
+                                match lang {
+                                    1 => "Не вдалося перевірити оновлення",
+                                    2 => "Не удалось проверить обновления",
+                                    _ => "Could not check for updates",
+                                }
+                                .to_string(),
+                            );
+                        }
+                    }
+                }
+                apply_settings_view(&ui, &st);
+            }
+            if let Some(message) = toast {
+                show_toast_weak(&ui.as_weak(), &shared, message);
+            }
+        });
+    });
+}
+
+fn save_settings(
+    ui: &AppWindow,
+    state: &SharedState,
+    dir: String,
+    concurrency: i32,
+    auto_open: bool,
+) {
+    let (core, rt, mut next) = {
+        let st = state.lock().unwrap();
+        let next = AppSettings {
+            download_dir: dir.trim().to_string(),
+            concurrent_downloads: concurrency.clamp(1, 8) as usize,
+            theme: st.settings.theme.clone(),
+            language: AppSettings::language_code(st.lang).to_string(),
+            auto_open_downloads: auto_open,
+        };
+        (st.core.clone(), st.rt.clone(), next)
+    };
+    next.normalize();
+    let ui_weak = ui.as_weak();
+    let shared = state.clone();
+    rt.spawn(async move {
+        let outcome: Result<AppSettings, String> = match settings::save(&core.db, &next).await {
+            Ok(saved) => {
+                let dir_result = if saved.download_dir.is_empty() {
+                    Ok(())
+                } else {
+                    lumen_core::downloader::set_download_dir(&core.db, saved.download_dir.clone()).await
+                };
+                match dir_result {
+                    Ok(()) => {
+                        core.downloads.set_concurrency(saved.concurrent_downloads).await;
+                        Ok(saved)
+                    }
+                    Err(error) => Err(error),
+                }
+            }
+            Err(error) => Err(error),
+        };
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let message = {
+                let mut st = shared.lock().unwrap();
+                let lang = st.lang;
+                match outcome {
+                    Ok(saved) => {
+                        st.settings = saved;
+                        st.settings_draft_dir = st.settings.download_dir.clone();
+                        st.download_dir = effective_download_dir(&st.settings);
+                        ui.set_download_dir(st.download_dir.clone().into());
+                        apply_settings_view(&ui, &st);
+                        refresh_downloads(&ui, &st);
+                        match lang {
+                            1 => "Налаштування збережено".to_string(),
+                            2 => "Настройки сохранены".to_string(),
+                            _ => "Settings saved".to_string(),
+                        }
+                    }
+                    Err(error) => format!(
+                        "{}: {error}",
+                        t(
+                            lang,
+                            "Failed to save settings",
+                            "Не вдалося зберегти налаштування",
+                            "Не удалось сохранить настройки"
+                        )
+                    ),
+                }
+            };
+            show_toast_weak(&ui.as_weak(), &shared, message);
+        });
+    });
+}
+
+fn reset_settings(ui: &AppWindow, state: &SharedState) {
+    let (core, rt) = {
+        let st = state.lock().unwrap();
+        (st.core.clone(), st.rt.clone())
+    };
+    let ui_weak = ui.as_weak();
+    let shared = state.clone();
+    rt.spawn(async move {
+        let outcome = settings::reset(&core.db).await;
+        if outcome.is_ok() {
+            core.downloads
+                .set_concurrency(AppSettings::default().concurrent_downloads)
+                .await;
+        }
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let message = {
+                let mut st = shared.lock().unwrap();
+                let lang = st.lang;
+                match outcome {
+                    Ok(defaults) => {
+                        st.settings = defaults;
+                        st.settings_draft_dir = st.settings.download_dir.clone();
+                        st.download_dir = effective_download_dir(&st.settings);
+                        ui.set_download_dir(st.download_dir.clone().into());
+                        st.lang = st.settings.language_index();
+                        ui.set_lang(st.lang);
+                        reproject_language(&ui, &mut st);
+                        match st.lang {
+                            1 => "Налаштування скинуто".to_string(),
+                            2 => "Настройки сброшены".to_string(),
+                            _ => "Settings reset".to_string(),
+                        }
+                    }
+                    Err(error) => format!(
+                        "{}: {error}",
+                        t(
+                            lang,
+                            "Failed to save settings",
+                            "Не вдалося зберегти налаштування",
+                            "Не удалось сохранить настройки"
+                        )
+                    ),
+                }
+            };
+            show_toast_weak(&ui.as_weak(), &shared, message);
+        });
+    });
+}
+
+fn install_update(ui: &AppWindow, state: &SharedState) {
+    let (info, rt) = {
+        let mut st = state.lock().unwrap();
+        if st.update_installing {
+            return;
+        }
+        let Some(info) = st.update_info.clone() else { return };
+        st.update_installing = true;
+        st.update_progress = 0.0;
+        st.update_progress_label.clear();
+        st.update_status = "downloading".to_string();
+        st.update_error.clear();
+        apply_update_dialog(ui, &st);
+        (info, st.rt.clone())
+    };
+    let ui_weak = ui.as_weak();
+    let shared = state.clone();
+    rt.spawn(async move {
+        let progress_ui = ui_weak.clone();
+        let progress_state = shared.clone();
+        let mut last_emit = std::time::Instant::now() - Duration::from_millis(250);
+        let download = updater::download_update(&info, move |downloaded, total| {
+            if last_emit.elapsed() < Duration::from_millis(120) {
+                return;
+            }
+            last_emit = std::time::Instant::now();
+            let (fraction, label) = format_update_progress(downloaded, total);
+            let ui2 = progress_ui.clone();
+            let state2 = progress_state.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(ui) = ui2.upgrade() else { return };
+                let st = state2.lock().unwrap();
+                ui.set_update_progress(fraction);
+                ui.set_update_progress_label(label.into());
+                let _ = &st;
+            });
+        })
+        .await;
+        match download {
+            Ok(bytes) => {
+                {
+                    let state2 = shared.clone();
+                    let ui2 = ui_weak.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        let Some(ui) = ui2.upgrade() else { return };
+                        let mut st = state2.lock().unwrap();
+                        st.update_status = "installing".to_string();
+                        st.update_progress = 1.0;
+                        apply_update_dialog(&ui, &st);
+                    });
+                }
+                let info_for_install = info.clone();
+                let installed = tokio::task::spawn_blocking(move || {
+                    updater::install_update(&bytes, &info_for_install)
+                })
+                .await
+                .unwrap_or_else(|error| Err(error.to_string()));
+                match installed {
+                    Ok(installed) => {
+                        let relaunch = updater::relaunch_path(&info, &installed);
+                        let state2 = shared.clone();
+                        let ui2 = ui_weak.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            let Some(ui) = ui2.upgrade() else { return };
+                            let mut st = state2.lock().unwrap();
+                            st.update_status = "restarting".to_string();
+                            apply_update_dialog(&ui, &st);
+                        });
+                        match std::process::Command::new(&relaunch).spawn() {
+                            Ok(_) => std::process::exit(0),
+                            Err(error) => {
+                                let message =
+                                    format!("Could not restart {}: {error}", relaunch.display());
+                                let state2 = shared.clone();
+                                let ui2 = ui_weak.clone();
+                                let _ = slint::invoke_from_event_loop(move || {
+                                    let Some(ui) = ui2.upgrade() else { return };
+                                    let mut st = state2.lock().unwrap();
+                                    st.update_installing = false;
+                                    st.update_status.clear();
+                                    st.update_error = message;
+                                    apply_update_dialog(&ui, &st);
+                                });
+                            }
+                        }
+                    }
+                    Err(error) => {
+                        let state2 = shared.clone();
+                        let ui2 = ui_weak.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            let Some(ui) = ui2.upgrade() else { return };
+                            let mut st = state2.lock().unwrap();
+                            st.update_installing = false;
+                            st.update_status.clear();
+                            st.update_error = error;
+                            apply_update_dialog(&ui, &st);
+                        });
+                    }
+                }
+            }
+            Err(error) => {
+                let state2 = shared.clone();
+                let ui2 = ui_weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = ui2.upgrade() else { return };
+                    let mut st = state2.lock().unwrap();
+                    st.update_installing = false;
+                    st.update_status.clear();
+                    st.update_error = error;
+                    apply_update_dialog(&ui, &st);
+                });
+            }
+        }
+    });
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -3073,32 +3557,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Phase 1: open the database so the UI language and download folder are
     // known before the state is shared with background event handlers.
-    let (db, saved_lang, download_dir) = rt.block_on(async {
+    let (db, mut settings) = rt.block_on(async {
         let db = lumen_core::db::Database::open(&dir)
             .await
             .map_err(|e| format!("Database error: {e}"))?;
-        let saved_lang = db
-            .get_setting("language")
-            .await
-            .ok()
-            .flatten()
-            .and_then(|code| lang_from_code(&code));
-        let download_dir = db
-            .get_setting("download_dir")
-            .await
-            .ok()
-            .flatten()
-            .filter(|dir| !dir.trim().is_empty())
-            .unwrap_or_else(lumen_core::downloader::default_download_dir);
-        Ok::<_, String>((db, saved_lang, download_dir))
+        let settings = lumen_core::settings::load(&db).await;
+        Ok::<_, String>((db, settings))
     })?;
-
+    let saved_lang = Some(settings.language_index());
     let lang = std::env::var("LUMEN_LANG")
         .ok()
         .and_then(|v| v.parse::<i32>().ok())
         .map(|v| v.rem_euclid(3))
         .or(saved_lang)
         .unwrap_or(0);
+    settings.language = AppSettings::language_code(lang).to_string();
+    let download_dir = effective_download_dir(&settings);
+    let concurrency = settings.concurrent_downloads;
 
     // Phase 2: create the shared state, then hand an event sink that points at
     // it to the managers. `Core` is assembled from the same parts it would
@@ -3122,6 +3597,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             torrents,
             events,
         });
+        core.downloads.set_concurrency(concurrency).await;
         let downloads = lumen_core::downloader::get_downloads(&core.downloads)
             .await
             .unwrap_or_default();
@@ -3187,6 +3663,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         history: Vec::new(),
         history_loaded: false,
         history_loading: false,
+        settings_draft_dir: settings.download_dir.clone(),
+        settings,
+        update_checking: false,
+        update_info: None,
+        update_dialog_open: false,
+        update_dialog_rendered: false,
+        update_installing: false,
+        update_progress: 0.0,
+        update_progress_label: String::new(),
+        update_status: String::new(),
+        update_error: String::new(),
     }));
     *state_slot.lock().unwrap() = Some(state.clone());
 
@@ -3205,6 +3692,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         apply_updates_view(&app, &st);
         apply_inventory_view(&app, &st);
         apply_history_view(&app, &st);
+        apply_settings_view(&app, &st);
+        apply_update_dialog(&app, &st);
     }
 
     // QA/screenshot helpers; normal launches use the persisted/default state.
@@ -3221,6 +3710,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     wire(&app, &state);
 
     handle_view_changed(&app, &state, app.get_current_view());
+
+    // Silent update check on startup (errors are ignored; manual check toasts).
+    check_updates(app.as_weak(), state.clone(), false);
 
     if let Ok(query) = std::env::var("LUMEN_QA_QUERY") {
         if !query.is_empty() {
@@ -3490,6 +3982,50 @@ mod tests {
             "Відкриваю термінал для встановлення…"
         );
         assert_eq!(stage_label("", 0), "Working…");
+    }
+
+    #[test]
+    fn update_progress_and_status_copy_are_localized() {
+        let (fraction, label) = format_update_progress(512 * 1024, Some(1024 * 1024));
+        assert!((fraction - 0.5).abs() < 0.001);
+        assert_eq!(label, "512.0 KB / 1.0 MB · 50%");
+        let (unknown_fraction, unknown_label) = format_update_progress(2048, None);
+        assert_eq!(unknown_fraction, 0.0);
+        assert_eq!(unknown_label, "2.0 KB");
+        let (zero_fraction, _) = format_update_progress(10, Some(0));
+        assert_eq!(zero_fraction, 0.0);
+        assert_eq!(
+            update_status_text("downloading", 0),
+            "Downloading update…"
+        );
+        assert_eq!(
+            update_status_text("installing", 1),
+            "Встановлення оновлення…"
+        );
+        assert_eq!(update_status_text("restarting", 2), "Перезапуск Lumen…");
+        assert_eq!(
+            update_status_text("", 2),
+            "Загрузка обновления…"
+        );
+    }
+
+    #[test]
+    fn effective_download_dir_uses_default_for_empty_setting() {
+        let mut settings = AppSettings::default();
+        assert_eq!(
+            effective_download_dir(&settings),
+            lumen_core::downloader::default_download_dir()
+        );
+        settings.download_dir = "/tmp/lumen-custom-downloads".into();
+        assert_eq!(
+            effective_download_dir(&settings),
+            "/tmp/lumen-custom-downloads"
+        );
+        settings.download_dir = "   ".into();
+        assert_eq!(
+            effective_download_dir(&settings),
+            lumen_core::downloader::default_download_dir()
+        );
     }
 
     #[test]

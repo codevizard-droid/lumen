@@ -1946,6 +1946,59 @@ component TorrentDetailsDialog inherits Rectangle {
 }
 
 // ── Settings view ─────────────────────────────────────────────────────────
+component FieldInput inherits Rectangle {
+    in-out property <string> text;
+    in-out property <string> placeholder;
+    in-out property <int> icon-kind: 0;
+    callback edited(string);
+    callback accepted();
+
+    height: 42px;
+    border-radius: 12px;
+    background: #ffffff0a;
+    border-width: 1px;
+    border-color: fi.has-focus ? #c4a7e799 : #ffffff1c;
+    animate border-color { duration: 150ms; easing: ease-out; }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 9px;
+        cross-axis-alignment: center;
+
+        Icon { kind: root.icon-kind; color: #9c92b4; width: 16px; height: 16px; }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            height: 100%;
+
+            Text {
+                visible: fi.text == "";
+                x: 0;
+                width: parent.width;
+                y: (parent.height - self.height) / 2;
+                text: root.placeholder;
+                color: #7f7597;
+                font-size: 12px;
+                overflow: elide;
+            }
+
+            fi := TextInput {
+                x: 0;
+                width: 100%;
+                y: (parent.height - self.height) / 2;
+                height: 22px;
+                color: #f2ecfb;
+                font-size: 12px;
+                single-line: true;
+                text <=> root.text;
+                edited => { root.edited(fi.text); }
+                accepted => { root.accepted(); }
+            }
+        }
+    }
+}
+
 component AboutRow inherits Rectangle {
     in-out property <string> label;
     in-out property <string> value;
@@ -1958,19 +2011,51 @@ component AboutRow inherits Rectangle {
         cross-axis-alignment: center;
 
         Text {
-            width: 160px;
+            width: 132px;
             text: root.label;
             color: #8f84a8;
-            font-size: 13px;
+            font-size: 12px;
         }
         Text {
             horizontal-stretch: 1;
             text: root.value;
             color: #d9d0ea;
-            font-size: 13px;
+            font-size: 12px;
             font-weight: 600;
             overflow: elide;
         }
+    }
+}
+
+component SettingsToggle inherits Rectangle {
+    in-out property <bool> checked: false;
+    callback toggled();
+
+    width: 46px;
+    height: 26px;
+    border-radius: 13px;
+    background: root.checked ? #c4a7e7 : #ffffff1a;
+    border-width: 1px;
+    border-color: root.checked ? #ffffff33 : #ffffff22;
+    animate background { duration: 160ms; easing: ease-out; }
+
+    Rectangle {
+        width: 20px;
+        height: 20px;
+        y: (parent.height - self.height) / 2;
+        x: root.checked ? parent.width - self.width - 3px : 3px;
+        border-radius: 10px;
+        background: root.checked ? #171021 : #d9d0ea;
+        animate x { duration: 160ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+    }
+
+    ta := TouchArea {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
     }
 }
 
@@ -1978,8 +2063,20 @@ component SettingsView inherits Rectangle {
     in-out property <int> lang: 0;
     in-out property <string> app-version;
     in-out property <string> download-dir;
-    in-out property <string> platform-label;
+    in-out property <string> default-dir;
+    in-out property <int> concurrency: 3;
+    in-out property <bool> auto-open: false;
+    in-out property <bool> update-checking: false;
+    in-out property <bool> update-available: false;
+    in-out property <string> update-version;
     callback picked-lang(int);
+    callback download-dir-changed(string);
+    callback concurrency-changed(int);
+    callback auto-open-toggled(bool);
+    callback save();
+    callback reset();
+    callback check-updates();
+    callback open-about();
 
     VerticalLayout {
         padding: 0;
@@ -1995,199 +2092,449 @@ component SettingsView inherits Rectangle {
             }
             Text {
                 text: root.lang == 0
-                    ? "Language, downloads and application information"
+                    ? "Language, downloads, updates and application details"
                     : root.lang == 1
-                        ? "Мова, завантаження та відомості про застосунок"
-                        : "Язык, загрузки и сведения о приложении";
+                        ? "Мова, завантаження, оновлення та відомості про застосунок"
+                        : "Язык, загрузки, обновления и сведения о приложении";
                 color: #9c92b4;
                 font-size: 13px;
             }
         }
 
-        Rectangle { height: 18px; }
+        Rectangle { height: 16px; }
 
-        // Language card
-        Rectangle {
-            height: 92px;
-            border-radius: 18px;
-            background: #ffffff06;
-            border-width: 1px;
-            border-color: #ffffff0f;
-
-            HorizontalLayout {
-                padding-left: 20px;
-                padding-right: 20px;
-                spacing: 10px;
-                cross-axis-alignment: center;
-
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 3px;
-                    Text {
-                        text: root.lang == 0
-                            ? "Interface language"
-                            : root.lang == 1
-                                ? "Мова інтерфейсу"
-                                : "Язык интерфейса";
-                        color: #e7dff5;
-                        font-size: 15px;
-                        font-weight: 600;
-                    }
-                    Text {
-                        text: root.lang == 0
-                            ? "Changes instantly across the application"
-                            : root.lang == 1
-                                ? "Змінюється одразу в усьому застосунку"
-                                : "Меняется сразу во всём приложении";
-                        color: #8f84a8;
-                        font-size: 12px;
-                    }
-                }
-
-                LangOption {
-                    text: "EN";
-                    width: 64px;
-                    active: root.lang == 0;
-                    picked => { root.picked-lang(0); }
-                }
-                LangOption {
-                    text: "UK";
-                    width: 64px;
-                    active: root.lang == 1;
-                    picked => { root.picked-lang(1); }
-                }
-                LangOption {
-                    text: "RU";
-                    width: 64px;
-                    active: root.lang == 2;
-                    picked => { root.picked-lang(2); }
-                }
-            }
-        }
-
-        Rectangle { height: 12px; }
-
-        // Download folder card
-        Rectangle {
-            height: 86px;
-            border-radius: 18px;
-            background: #ffffff06;
-            border-width: 1px;
-            border-color: #ffffff0f;
-
-            HorizontalLayout {
-                padding-left: 20px;
-                padding-right: 20px;
-                spacing: 16px;
-                cross-axis-alignment: center;
-
-                Rectangle {
-                    width: 38px;
-                    height: 38px;
-                    border-radius: 12px;
-                    background: #8fb8f61c;
-                    border-width: 1px;
-                    border-color: #8fb8f63d;
-                    Icon {
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        width: 20px;
-                        height: 20px;
-                        kind: 1;
-                        color: #b9d2f8;
-                    }
-                }
-
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 3px;
-                    Text {
-                        text: root.lang == 0
-                            ? "Download folder"
-                            : root.lang == 1
-                                ? "Папка завантажень"
-                                : "Папка загрузок";
-                        color: #e7dff5;
-                        font-size: 15px;
-                        font-weight: 600;
-                    }
-                    Text {
-                        text: root.download-dir;
-                        color: #9c92b4;
-                        font-size: 13px;
-                        overflow: elide;
-                    }
-                }
-            }
-        }
-
-        Rectangle { height: 12px; }
-
-        // About card
-        Rectangle {
-            height: 204px;
-            border-radius: 18px;
-            background: #ffffff06;
-            border-width: 1px;
-            border-color: #ffffff0f;
+        settings-flick := Flickable {
+            horizontal-stretch: 1;
+            vertical-stretch: 1;
+            width: 100%;
+            min-height: 260px;
 
             VerticalLayout {
-                padding-left: 20px;
-                padding-right: 20px;
-                padding-top: 16px;
-                padding-bottom: 14px;
-                spacing: 6px;
+                width: settings-flick.width;
+                spacing: 12px;
+                padding-bottom: 16px;
 
-                HorizontalLayout {
-                    height: 34px;
-                    spacing: 10px;
-                    cross-axis-alignment: center;
+                // Language
+                Rectangle {
+                    height: 88px;
+                    border-radius: 18px;
+                    background: #ffffff06;
+                    border-width: 1px;
+                    border-color: #ffffff0f;
 
-                    Rectangle {
-                        width: 28px;
-                        height: 28px;
-                        border-radius: 9px;
-                        background: @linear-gradient(135deg, #c4a7e72e 0%, #8fb8f61f 100%);
-                        StarMark {
-                            x: (parent.width - self.width) / 2;
-                            y: (parent.height - self.height) / 2;
-                            width: 17px;
-                            height: 17px;
+                    HorizontalLayout {
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        spacing: 10px;
+                        cross-axis-alignment: center;
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 3px;
+                            Text {
+                                text: root.lang == 0
+                                    ? "Interface language"
+                                    : root.lang == 1
+                                        ? "Мова інтерфейсу"
+                                        : "Язык интерфейса";
+                                color: #e7dff5;
+                                font-size: 15px;
+                                font-weight: 600;
+                            }
+                            Text {
+                                text: root.lang == 0
+                                    ? "Changes instantly across the application"
+                                    : root.lang == 1
+                                        ? "Змінюється одразу в усьому застосунку"
+                                        : "Меняется сразу во всём приложении";
+                                color: #8f84a8;
+                                font-size: 12px;
+                            }
+                        }
+
+                        LangOption {
+                            text: "EN";
+                            width: 62px;
+                            active: root.lang == 0;
+                            picked => { root.picked-lang(0); }
+                        }
+                        LangOption {
+                            text: "UK";
+                            width: 62px;
+                            active: root.lang == 1;
+                            picked => { root.picked-lang(1); }
+                        }
+                        LangOption {
+                            text: "RU";
+                            width: 62px;
+                            active: root.lang == 2;
+                            picked => { root.picked-lang(2); }
                         }
                     }
+                }
 
-                    Text {
-                        text: root.lang == 0
-                            ? "About Lumen"
-                            : root.lang == 1
-                                ? "Про Lumen"
-                                : "О Lumen";
-                        color: #e7dff5;
-                        font-size: 15px;
-                        font-weight: 700;
+                // Download folder
+                Rectangle {
+                    border-radius: 18px;
+                    background: #ffffff06;
+                    border-width: 1px;
+                    border-color: #ffffff0f;
+
+                    VerticalLayout {
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        padding-top: 16px;
+                        padding-bottom: 16px;
+                        spacing: 10px;
+
+                        HorizontalLayout {
+                            spacing: 10px;
+                            cross-axis-alignment: center;
+                            Rectangle {
+                                width: 34px;
+                                height: 34px;
+                                border-radius: 11px;
+                                background: #8fb8f61c;
+                                border-width: 1px;
+                                border-color: #8fb8f63d;
+                                Icon {
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    width: 18px;
+                                    height: 18px;
+                                    kind: 1;
+                                    color: #b9d2f8;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                Text {
+                                    text: root.lang == 0
+                                        ? "Download folder"
+                                        : root.lang == 1
+                                            ? "Тека завантажень"
+                                            : "Папка загрузок";
+                                    color: #e7dff5;
+                                    font-size: 15px;
+                                    font-weight: 600;
+                                }
+                                Text {
+                                    text: root.lang == 0
+                                        ? "Leave empty to use the default folder below"
+                                        : root.lang == 1
+                                            ? "Залиште порожнім, щоб використати теку за замовчуванням"
+                                            : "Оставьте пустым, чтобы использовать папку по умолчанию";
+                                    color: #8f84a8;
+                                    font-size: 12px;
+                                }
+                            }
+                        }
+
+                        FieldInput {
+                            text <=> root.download-dir;
+                            placeholder: root.default-dir;
+                            icon-kind: 8;
+                            edited(t) => { root.download-dir-changed(t); }
+                        }
+
+                        Text {
+                            text: (root.lang == 0 ? "Default: " : root.lang == 1 ? "За замовчуванням: " : "По умолчанию: ") + root.default-dir;
+                            color: #7f7597;
+                            font-size: 11px;
+                            overflow: elide;
+                        }
                     }
                 }
 
-                AboutRow {
-                    label: root.lang == 0 ? "Version" : root.lang == 1 ? "Версія" : "Версия";
-                    value: "v" + root.app-version;
+                // Downloads behaviour
+                Rectangle {
+                    border-radius: 18px;
+                    background: #ffffff06;
+                    border-width: 1px;
+                    border-color: #ffffff0f;
+
+                    VerticalLayout {
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        padding-top: 16px;
+                        padding-bottom: 16px;
+                        spacing: 12px;
+
+                        HorizontalLayout {
+                            spacing: 12px;
+                            cross-axis-alignment: center;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 3px;
+                                Text {
+                                    text: root.lang == 0
+                                        ? "Concurrent downloads"
+                                        : root.lang == 1
+                                            ? "Одночасні завантаження"
+                                            : "Одновременные загрузки";
+                                    color: #e7dff5;
+                                    font-size: 15px;
+                                    font-weight: 600;
+                                }
+                                Text {
+                                    text: root.lang == 0
+                                        ? "Maximum number of files downloaded at once (1–8)"
+                                        : root.lang == 1
+                                            ? "Максимум файлів, що завантажуються одночасно (1–8)"
+                                            : "Максимум одновременно загружаемых файлов (1–8)";
+                                    color: #8f84a8;
+                                    font-size: 12px;
+                                }
+                            }
+                            MiniButton {
+                                width: 32px;
+                                height: 32px;
+                                text: "−";
+                                tone: 0;
+                                picked => {
+                                    if root.concurrency > 1 {
+                                        root.concurrency = root.concurrency - 1;
+                                        root.concurrency-changed(root.concurrency);
+                                    }
+                                }
+                            }
+                            Text {
+                                width: 26px;
+                                text: root.concurrency;
+                                color: #f2ecfb;
+                                font-size: 16px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                            }
+                            MiniButton {
+                                width: 32px;
+                                height: 32px;
+                                text: "+";
+                                tone: 0;
+                                picked => {
+                                    if root.concurrency < 8 {
+                                        root.concurrency = root.concurrency + 1;
+                                        root.concurrency-changed(root.concurrency);
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle { height: 1px; background: #ffffff0d; }
+
+                        HorizontalLayout {
+                            spacing: 12px;
+                            cross-axis-alignment: center;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 3px;
+                                Text {
+                                    text: root.lang == 0
+                                        ? "Open downloads folder when finished"
+                                        : root.lang == 1
+                                            ? "Відкривати теку завантажень після завершення"
+                                            : "Открывать папку загрузок по завершении";
+                                    color: #e7dff5;
+                                    font-size: 15px;
+                                    font-weight: 600;
+                                }
+                                Text {
+                                    text: root.lang == 0
+                                        ? "Automatically reveal completed files in the file manager"
+                                        : root.lang == 1
+                                            ? "Автоматично показувати завершені файли у файловому менеджері"
+                                            : "Автоматически показывать завершённые файлы в файловом менеджере";
+                                    color: #8f84a8;
+                                    font-size: 12px;
+                                }
+                            }
+                            SettingsToggle {
+                                checked: root.auto-open;
+                                toggled => {
+                                    root.auto-open = !root.auto-open;
+                                    root.auto-open-toggled(root.auto-open);
+                                }
+                            }
+                        }
+                    }
                 }
-                AboutRow {
-                    label: root.lang == 0 ? "Platform" : root.lang == 1 ? "Платформа" : "Платформа";
-                    value: root.platform-label;
+
+                // Updates
+                Rectangle {
+                    border-radius: 18px;
+                    background: #ffffff06;
+                    border-width: 1px;
+                    border-color: #ffffff0f;
+
+                    VerticalLayout {
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        padding-top: 16px;
+                        padding-bottom: 16px;
+                        spacing: 10px;
+
+                        HorizontalLayout {
+                            spacing: 12px;
+                            cross-axis-alignment: center;
+                            Rectangle {
+                                width: 34px;
+                                height: 34px;
+                                border-radius: 11px;
+                                background: #a8d8a01c;
+                                border-width: 1px;
+                                border-color: #a8d8a03b;
+                                Icon {
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    width: 18px;
+                                    height: 18px;
+                                    kind: 3;
+                                    color: #a8d8a0;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                Text {
+                                    text: root.lang == 0
+                                        ? "Lumen updates"
+                                        : root.lang == 1
+                                            ? "Оновлення Lumen"
+                                            : "Обновления Lumen";
+                                    color: #e7dff5;
+                                    font-size: 15px;
+                                    font-weight: 600;
+                                }
+                                Text {
+                                    text: (root.lang == 0 ? "Installed version " : root.lang == 1 ? "Встановлена версія " : "Установленная версия ") + "v" + root.app-version;
+                                    color: #8f84a8;
+                                    font-size: 12px;
+                                }
+                            }
+                            MiniButton {
+                                height: 34px;
+                                text: root.update-checking
+                                    ? (root.lang == 0 ? "Checking…" : root.lang == 1 ? "Перевірка…" : "Проверка…")
+                                    : (root.lang == 0 ? "Check for updates" : root.lang == 1 ? "Перевірити оновлення" : "Проверить обновления");
+                                tone: 4;
+                                picked => { root.check-updates(); }
+                            }
+                        }
+                        Text {
+                            text: root.lang == 0
+                                ? "Lumen checks for updates on startup. Every download is verified with a Minisign signature before installation."
+                                : root.lang == 1
+                                    ? "Lumen перевіряє оновлення під час запуску. Кожне завантаження перевіряється підписом Minisign перед встановленням."
+                                    : "Lumen проверяет обновления при запуске. Каждая загрузка проверяется подписью Minisign перед установкой.";
+                            color: #8f84a8;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                    }
                 }
-                AboutRow {
-                    label: root.lang == 0 ? "Interface" : root.lang == 1 ? "Інтерфейс" : "Интерфейс";
-                    value: "Slint · native Rust";
-                }
-                AboutRow {
-                    label: root.lang == 0 ? "License" : root.lang == 1 ? "Ліцензія" : "Лицензия";
-                    value: "AGPL-3.0-or-later";
+
+                // About
+                Rectangle {
+                    border-radius: 18px;
+                    background: #ffffff06;
+                    border-width: 1px;
+                    border-color: #ffffff0f;
+
+                    VerticalLayout {
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        padding-top: 16px;
+                        padding-bottom: 14px;
+                        spacing: 6px;
+
+                        HorizontalLayout {
+                            height: 34px;
+                            spacing: 10px;
+                            cross-axis-alignment: center;
+
+                            Rectangle {
+                                width: 28px;
+                                height: 28px;
+                                border-radius: 9px;
+                                background: @linear-gradient(135deg, #c4a7e72e 0%, #8fb8f61f 100%);
+                                StarMark {
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    width: 17px;
+                                    height: 17px;
+                                }
+                            }
+
+                            Text {
+                                horizontal-stretch: 1;
+                                text: root.lang == 0
+                                    ? "About Lumen"
+                                    : root.lang == 1
+                                        ? "Про Lumen"
+                                        : "О Lumen";
+                                color: #e7dff5;
+                                font-size: 15px;
+                                font-weight: 700;
+                            }
+
+                            MiniButton {
+                                height: 30px;
+                                text: root.lang == 0
+                                    ? "Details & licenses"
+                                    : root.lang == 1
+                                        ? "Деталі та ліцензії"
+                                        : "Детали и лицензии";
+                                tone: 0;
+                                picked => { root.open-about(); }
+                            }
+                        }
+
+                        AboutRow {
+                            label: root.lang == 0 ? "Version" : root.lang == 1 ? "Версія" : "Версия";
+                            value: "v" + root.app-version;
+                        }
+                        AboutRow {
+                            label: root.lang == 0 ? "Interface" : root.lang == 1 ? "Інтерфейс" : "Интерфейс";
+                            value: "Slint · native Rust";
+                        }
+                        AboutRow {
+                            label: root.lang == 0 ? "License" : root.lang == 1 ? "Ліцензія" : "Лицензия";
+                            value: "AGPL-3.0-or-later";
+                        }
+                    }
                 }
             }
         }
 
-        Rectangle { vertical-stretch: 1; }
+        Rectangle { height: 12px; }
+
+        HorizontalLayout {
+            height: 44px;
+            spacing: 10px;
+            cross-axis-alignment: center;
+
+            MiniButton {
+                height: 38px;
+                text: root.lang == 0
+                    ? "Reset to defaults"
+                    : root.lang == 1
+                        ? "Скинути до типових"
+                        : "Сбросить по умолчанию";
+                tone: 5;
+                picked => { root.reset(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            ActionButton {
+                primary: true;
+                text: root.lang == 0
+                    ? "Save settings"
+                    : root.lang == 1
+                        ? "Зберегти налаштування"
+                        : "Сохранить настройки";
+                picked => { root.save(); }
+            }
+        }
     }
 }
 
@@ -2220,8 +2567,8 @@ component AboutDialog inherits Rectangle {
     }
 
     Rectangle {
-        width: 430px;
-        height: 348px;
+        width: 460px;
+        height: 514px;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2 + (root.shown ? 0px : 16px);
         border-radius: 24px;
@@ -2243,8 +2590,8 @@ component AboutDialog inherits Rectangle {
         VerticalLayout {
             padding-left: 28px;
             padding-right: 28px;
-            padding-top: 26px;
-            padding-bottom: 22px;
+            padding-top: 24px;
+            padding-bottom: 20px;
             spacing: 0px;
 
             HorizontalLayout {
@@ -2270,6 +2617,7 @@ component AboutDialog inherits Rectangle {
                 }
 
                 VerticalLayout {
+                    horizontal-stretch: 1;
                     spacing: 3px;
                     Text {
                         text: "Lumen";
@@ -2289,9 +2637,16 @@ component AboutDialog inherits Rectangle {
                         letter-spacing: 1.2px;
                     }
                 }
+
+                MiniButton {
+                    height: 30px;
+                    text: root.lang == 0 ? "Close" : root.lang == 1 ? "Закрити" : "Закрыть";
+                    tone: 0;
+                    picked => { root.closed(); }
+                }
             }
 
-            Rectangle { height: 20px; }
+            Rectangle { height: 16px; }
 
             Text {
                 wrap: word-wrap;
@@ -2301,10 +2656,10 @@ component AboutDialog inherits Rectangle {
                         ? "Нативний застосунок для пошуку файлів в офіційних джерелах і прямого завантаження без браузера."
                         : "Нативное приложение для поиска файлов в официальных источниках и прямой загрузки без браузера.";
                 color: #b7accb;
-                font-size: 13px;
+                font-size: 12px;
             }
 
-            Rectangle { height: 18px; }
+            Rectangle { height: 12px; }
 
             AboutRow {
                 label: root.lang == 0 ? "Version" : root.lang == 1 ? "Версія" : "Версия";
@@ -2316,19 +2671,85 @@ component AboutDialog inherits Rectangle {
             }
             AboutRow {
                 label: root.lang == 0 ? "Interface" : root.lang == 1 ? "Інтерфейс" : "Интерфейс";
-                value: "Slint · native Rust";
+                value: "Slint 1.19 · native Rust";
             }
             AboutRow {
                 label: root.lang == 0 ? "License" : root.lang == 1 ? "Ліцензія" : "Лицензия";
                 value: "AGPL-3.0-or-later";
             }
 
-            Rectangle { vertical-stretch: 1; }
+            Rectangle { height: 10px; }
 
-            ActionButton {
-                primary: true;
-                text: root.lang == 0 ? "Close" : root.lang == 1 ? "Закрити" : "Закрыть";
-                picked => { root.closed(); }
+            Text {
+                text: root.lang == 0
+                    ? "THIRD-PARTY NOTICES"
+                    : root.lang == 1
+                        ? "СТОРОННІ ЛІЦЕНЗІЇ"
+                        : "СТОРОННИЕ ЛИЦЕНЗИИ";
+                color: #8f84a8;
+                font-size: 10px;
+                font-weight: 700;
+                letter-spacing: 1.6px;
+            }
+
+            Rectangle { height: 6px; }
+
+            Rectangle {
+                height: 148px;
+                border-radius: 12px;
+                background: #ffffff08;
+                border-width: 1px;
+                border-color: #ffffff14;
+
+                licenses-flick := Flickable {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+
+                    VerticalLayout {
+                        width: licenses-flick.width;
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        padding-top: 10px;
+                        padding-bottom: 10px;
+                        spacing: 6px;
+
+                        Text {
+                            text: "Lumen — GNU AGPL-3.0-or-later";
+                            color: #d9d0ea;
+                            font-size: 11px;
+                        }
+                        Text {
+                            text: "Slint 1.19 — GPL-3.0 / AGPL-3.0 (royalty-free linking for AGPL apps)";
+                            color: #b7accb;
+                            font-size: 11px;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: "Noto Sans Regular, Bold — SIL Open Font License 1.1";
+                            color: #b7accb;
+                            font-size: 11px;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: "Rust crates (librqbit, tokio, reqwest, sqlx, serde, scraper, sha2, flate2, minisign-verify, …) — MIT / Apache-2.0 / ISC / BSD";
+                            color: #b7accb;
+                            font-size: 11px;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: root.lang == 0
+                                ? "Full license texts are in LICENSE and NOTICE in the source repository."
+                                : root.lang == 1
+                                    ? "Повні тексти ліцензій — у LICENSE та NOTICE у репозиторії."
+                                    : "Полные тексты лицензий — в LICENSE и NOTICE в репозитории.";
+                            color: #8f84a8;
+                            font-size: 11px;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
             }
         }
     }
@@ -2881,59 +3302,6 @@ component NoticeBox inherits Rectangle {
                 wrap: word-wrap;
                 overflow: elide;
                 max-lines: 2;
-            }
-        }
-    }
-}
-
-component FieldInput inherits Rectangle {
-    in-out property <string> text;
-    in-out property <string> placeholder;
-    in-out property <int> icon-kind: 0;
-    callback edited(string);
-    callback accepted();
-
-    height: 42px;
-    border-radius: 12px;
-    background: #ffffff0a;
-    border-width: 1px;
-    border-color: fi.has-focus ? #c4a7e799 : #ffffff1c;
-    animate border-color { duration: 150ms; easing: ease-out; }
-
-    HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        spacing: 9px;
-        cross-axis-alignment: center;
-
-        Icon { kind: root.icon-kind; color: #9c92b4; width: 16px; height: 16px; }
-
-        Rectangle {
-            horizontal-stretch: 1;
-            height: 100%;
-
-            Text {
-                visible: fi.text == "";
-                x: 0;
-                width: parent.width;
-                y: (parent.height - self.height) / 2;
-                text: root.placeholder;
-                color: #7f7597;
-                font-size: 12px;
-                overflow: elide;
-            }
-
-            fi := TextInput {
-                x: 0;
-                width: 100%;
-                y: (parent.height - self.height) / 2;
-                height: 22px;
-                color: #f2ecfb;
-                font-size: 12px;
-                single-line: true;
-                text <=> root.text;
-                edited => { root.edited(fi.text); }
-                accepted => { root.accepted(); }
             }
         }
     }
@@ -4991,6 +5359,238 @@ component DriverInstallDialog inherits Rectangle {
 }
 
 
+// ── Animated update dialog ───────────────────────────────────────────────
+component UpdateDialog inherits Rectangle {
+    in-out property <bool> shown: false;
+    in-out property <int> lang: 0;
+    in-out property <string> version;
+    in-out property <string> current-version;
+    in-out property <string> notes;
+    in-out property <bool> installing: false;
+    in-out property <float> progress: 0.0;
+    in-out property <string> progress-label;
+    in-out property <string> status-label;
+    in-out property <string> error;
+    callback install();
+    callback closed();
+
+    x: 0;
+    y: 0;
+    width: 100%;
+    height: 100%;
+    background: #07050cd6;
+    opacity: root.shown ? 1 : 0;
+    animate opacity { duration: 190ms; easing: ease-out; }
+
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        clicked => { if !root.installing { root.closed(); } }
+    }
+
+    Rectangle {
+        width: 440px;
+        height: 420px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 + (root.shown ? 0px : 16px);
+        border-radius: 24px;
+        background: @linear-gradient(160deg, #221a36f5 0%, #161221f7 60%, #14111df7 100%);
+        border-width: 1px;
+        border-color: #ffffff24;
+        drop-shadow-blur: 40px;
+        drop-shadow-color: #000000a6;
+        animate y { duration: 220ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+
+        TouchArea {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+        }
+
+        VerticalLayout {
+            padding-left: 26px;
+            padding-right: 26px;
+            padding-top: 22px;
+            padding-bottom: 20px;
+            spacing: 12px;
+
+            HorizontalLayout {
+                spacing: 12px;
+                cross-axis-alignment: center;
+
+                Rectangle {
+                    width: 44px;
+                    height: 44px;
+                    border-radius: 14px;
+                    background: #a8d8a01c;
+                    border-width: 1px;
+                    border-color: #a8d8a040;
+                    Icon {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: 22px;
+                        height: 22px;
+                        kind: 3;
+                        color: #a8d8a0;
+                    }
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text {
+                        text: root.lang == 0
+                            ? "Lumen update"
+                            : root.lang == 1
+                                ? "Оновлення Lumen"
+                                : "Обновление Lumen";
+                        color: #f6f0ff;
+                        font-size: 18px;
+                        font-weight: 700;
+                    }
+                    Text {
+                        text: "v" + root.current-version + "  →  v" + root.version;
+                        color: #9c92b4;
+                        font-size: 12px;
+                    }
+                }
+            }
+
+            Text {
+                wrap: word-wrap;
+                text: root.lang == 0
+                    ? "Lumen " + root.version + " is available. You are running " + root.current-version + "."
+                    : root.lang == 1
+                        ? "Доступна версія Lumen " + root.version + ". У вас встановлено " + root.current-version + "."
+                        : "Доступна версия Lumen " + root.version + ". У вас установлена " + root.current-version + ".";
+                color: #e7dff5;
+                font-size: 13px;
+            }
+
+            if root.notes != "" : VerticalLayout {
+                vertical-stretch: 0;
+                spacing: 4px;
+                Text {
+                    text: root.lang == 0 ? "WHAT'S NEW" : root.lang == 1 ? "ЩО НОВОГО" : "ЧТО НОВОГО";
+                    color: #8f84a8;
+                    font-size: 10px;
+                    font-weight: 700;
+                    letter-spacing: 1.4px;
+                }
+                Rectangle {
+                    height: 92px;
+                    border-radius: 12px;
+                    background: #ffffff08;
+                    border-width: 1px;
+                    border-color: #ffffff14;
+                    notes-flick := Flickable {
+                        x: 0;
+                        y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        VerticalLayout {
+                            width: notes-flick.width;
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            padding-top: 10px;
+                            padding-bottom: 10px;
+                            Text {
+                                text: root.notes;
+                                color: #b7accb;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle { vertical-stretch: 1; }
+
+            if root.installing : VerticalLayout {
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.status-label == ""
+                            ? (root.lang == 0 ? "Downloading update…" : root.lang == 1 ? "Завантаження оновлення…" : "Загрузка обновления…")
+                            : root.status-label;
+                        color: #b7accb;
+                        font-size: 12px;
+                    }
+                    Text {
+                        text: root.progress-label;
+                        color: #8f84a8;
+                        font-size: 11px;
+                    }
+                }
+                Rectangle {
+                    height: 8px;
+                    border-radius: 4px;
+                    background: #ffffff12;
+                    Rectangle {
+                        x: 0;
+                        y: 0;
+                        height: parent.height;
+                        width: parent.width * clamp(root.progress, 0.0, 1.0);
+                        border-radius: 4px;
+                        background: @linear-gradient(90deg, #c4a7e7 0%, #8fb8f6 100%);
+                        animate width { duration: 140ms; easing: ease-out; }
+                    }
+                }
+            }
+
+            if root.error != "" : Rectangle {
+                border-radius: 12px;
+                background: #e06c751c;
+                border-width: 1px;
+                border-color: #e06c754d;
+                VerticalLayout {
+                    padding: 10px;
+                    spacing: 3px;
+                    Text {
+                        text: root.lang == 0 ? "Update failed" : root.lang == 1 ? "Помилка оновлення" : "Ошибка обновления";
+                        color: #ee8f96;
+                        font-size: 12px;
+                        font-weight: 700;
+                    }
+                    Text {
+                        text: root.error;
+                        color: #e8b0b6;
+                        font-size: 11px;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: end;
+                cross-axis-alignment: center;
+
+                MiniButton {
+                    height: 36px;
+                    text: root.lang == 0 ? "Later" : root.lang == 1 ? "Пізніше" : "Позже";
+                    tone: 0;
+                    picked => { if !root.installing { root.closed(); } }
+                }
+                MiniButton {
+                    height: 36px;
+                    text: root.installing
+                        ? (root.lang == 0 ? "Installing…" : root.lang == 1 ? "Встановлення…" : "Установка…")
+                        : (root.lang == 0 ? "Update and restart" : root.lang == 1 ? "Оновити та перезапустити" : "Обновить и перезапустить");
+                    tone: 7;
+                    picked => { if !root.installing { root.install(); } }
+                }
+            }
+        }
+    }
+}
+
 export component AppWindow inherits Window {
     in-out property <int> lang: 0;
     in-out property <int> current-view: 0;
@@ -5104,6 +5704,22 @@ export component AppWindow inherits Window {
     in-out property <bool> history-loaded: false;
     in-out property <bool> history-has-entries: false;
     in-out property <[HistoryData]> history-entries;
+    // Settings & auto-update (Stage 6).
+    in-out property <string> settings-download-dir;
+    in-out property <string> settings-default-dir;
+    in-out property <int> settings-concurrency: 3;
+    in-out property <bool> settings-auto-open: false;
+    in-out property <bool> update-checking: false;
+    in-out property <bool> update-open: false;
+    in-out property <bool> update-rendered: false;
+    in-out property <string> update-version;
+    in-out property <string> update-current-version;
+    in-out property <string> update-notes;
+    in-out property <bool> update-installing: false;
+    in-out property <float> update-progress: 0.0;
+    in-out property <string> update-progress-label;
+    in-out property <string> update-status-label;
+    in-out property <string> update-error;
     // Closes the dialog 220 ms after `dialog-open` flips false, so the exit
     // animation can finish before the overlay is removed from rendering.
     property <bool> dialog-exit-timer: !root.dialog-open && root.dialog-rendered;
@@ -5136,6 +5752,12 @@ export component AppWindow inherits Window {
         interval: 220ms;
         running: root.driver-install-exit-timer;
         triggered => { root.driver-install-rendered = false; }
+    }
+    property <bool> update-exit-timer: !root.update-open && root.update-rendered;
+    Timer {
+        interval: 220ms;
+        running: root.update-exit-timer;
+        triggered => { root.update-rendered = false; }
     }
 
     callback search-requested(string, int);
@@ -5185,6 +5807,13 @@ export component AppWindow inherits Window {
     callback history-refresh();
     callback history-picked(string);
     callback history-clear();
+    // Settings & auto-update (Stage 6).
+    callback settings-save(string, int, bool);
+    callback settings-reset();
+    callback settings-check-updates();
+    callback settings-open-about();
+    callback update-install();
+    callback update-closed();
 
     title: "Lumen — Universal Search";
     preferred-width: 1200px;
@@ -5625,9 +6254,19 @@ export component AppWindow inherits Window {
                         animate y { duration: 200ms; easing: ease-out; }
                         lang: root.lang;
                         app-version: root.app-version;
-                        download-dir: root.download-dir;
-                        platform-label: root.platform-label;
+                        download-dir <=> root.settings-download-dir;
+                        default-dir: root.settings-default-dir;
+                        concurrency <=> root.settings-concurrency;
+                        auto-open <=> root.settings-auto-open;
+                        update-checking: root.update-checking;
                         picked-lang(l) => { root.lang = l; root.lang-changed(l); }
+                        download-dir-changed(t) => { root.settings-download-dir = t; }
+                        concurrency-changed(c) => { root.settings-concurrency = c; }
+                        auto-open-toggled(b) => { root.settings-auto-open = b; }
+                        save => { root.settings-save(root.settings-download-dir, root.settings-concurrency, root.settings-auto-open); }
+                        reset => { root.settings-reset(); }
+                        check-updates => { root.settings-check-updates(); }
+                        open-about => { root.settings-open-about(); }
                     }
                 }
             }
@@ -5726,6 +6365,26 @@ export component AppWindow inherits Window {
             message: root.driver-install-message;
             confirm => { root.driver-install-confirm(); }
             closed => { root.driver-install-closed(); }
+        }
+
+        UpdateDialog {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            shown: root.update-open;
+            visible: root.update-rendered;
+            lang: root.lang;
+            version: root.update-version;
+            current-version: root.update-current-version;
+            notes: root.update-notes;
+            installing: root.update-installing;
+            progress: root.update-progress;
+            progress-label: root.update-progress-label;
+            status-label: root.update-status-label;
+            error: root.update-error;
+            install => { root.update-install(); }
+            closed => { root.update-closed(); }
         }
 
         // Toast

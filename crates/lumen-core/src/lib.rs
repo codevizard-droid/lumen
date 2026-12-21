@@ -19,8 +19,10 @@ pub mod ranking;
 pub mod resolver;
 pub mod search;
 pub mod security;
+pub mod settings;
 pub mod torrent;
 pub mod updates;
+pub mod updater;
 
 use crate::db::Database;
 use crate::downloader::DownloadManager;
