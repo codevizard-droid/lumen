@@ -1,3 +1,6 @@
+// Copyright (C) 2024-2026 Lumen Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 //! Privileged driver installation (ADR-010).
 //!
 //! The driver centre resolves a package and the download engine fetches it. This

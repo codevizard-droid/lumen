@@ -1,3 +1,6 @@
+// Copyright (C) 2024-2026 Lumen Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 /// Heuristic risk assessment for a search result / download.
 /// Returns one of: "safe", "caution", "danger".
 

@@ -1,3 +1,6 @@
+// Copyright (C) 2024-2026 Lumen Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 use crate::models::{DownloadTask, TorrentTask, AvCacheEntry, AvResult, AvEngine};
 use chrono::{DateTime, Utc};
 use sqlx::{migrate::MigrateDatabase, sqlite::{SqliteConnectOptions, SqlitePoolOptions}, Row, Sqlite, SqlitePool};

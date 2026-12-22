@@ -1,3 +1,6 @@
+// Copyright (C) 2024-2026 Lumen Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 //! Lumen self-update: manifest check, Minisign verification and installation.
 //!
 //! The manifest (`latest.json`) is the same file Tauri published for 0.1.x,

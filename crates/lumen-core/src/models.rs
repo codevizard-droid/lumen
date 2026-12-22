@@ -1,3 +1,6 @@
+// Copyright (C) 2024-2026 Lumen Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 

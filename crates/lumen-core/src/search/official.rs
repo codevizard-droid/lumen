@@ -1,3 +1,6 @@
+// Copyright (C) 2024-2026 Lumen Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 //! Official download endpoints for well-known products.
 //!
 //! GitHub is an excellent source for developer tools, but it is not a product

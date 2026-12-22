@@ -96,7 +96,7 @@ try {
     $icon = Join-Path $repoRoot 'Installers\windows\lumen.ico'
 
     Write-Step 'Packaging with NSIS'
-    & makensis "/DVERSION=$version" "/DSOURCE_EXE=$exe" "/DOUTFILE=$outExe" "/DICON_FILE=$icon" $nsi
+    & makensis "/DVERSION=$version" "/DSOURCE_EXE=$exe" "/DOUTFILE=$outExe" "/DICON_FILE=$icon" "/DREPO_ROOT=$repoRoot" $nsi
     if ($LASTEXITCODE -ne 0) { throw "makensis failed with exit code $LASTEXITCODE" }
     if (-not (Test-Path $outExe)) { throw "Installer not found: $outExe" }
 

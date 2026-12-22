@@ -1,12 +1,12 @@
 # Lumen — релізні інсталятори
 
-Lumen 0.1.7 збирається як нативний Rust/Slint-застосунок. Node, Tauri,
+Lumen 0.1.8 збирається як нативний Rust/Slint-застосунок. Node, Tauri,
 WebView2 і WebKitGTK не потрібні. Сторінка релізу публікує інсталятори без
 зміни версії застосунку:
 
 | Платформа | Файли | Примітки |
 | --- | --- | --- |
-| Windows | `Lumen_<версія>_x64-setup.exe` | NSIS. Меню «Пуск» + необов'язковий ярлик на робочому столі, встановлення для користувача. Єдиний Windows-формат; MSI більше не збирається. |
+| Windows | `Lumen_<версія>_x64-setup.exe` | NSIS. Меню «Пуск» + необов'язковий ярлик на робочому столі, встановлення для користувача, сторінка ліцензії AGPL та файли `LICENSE`, `NOTICE`, `TRADEMARK.md`, `THIRD_PARTY_NOTICES.md`, `licenses/` у теці встановлення. Єдиний Windows-формат; MSI більше не збирається. |
 | Windows | `Lumen_<версія>_x64-setup.exe.sig` | Підпис Minisign для автооновлення. |
 | Linux | `Lumen_v<версія>_linux_x86_64.tar.gz` | Архів з автономним бінарним файлом `lumen`, `install.sh`, `uninstall.sh`, іконкою та `README.txt`. |
 | Linux | `Lumen_<версія>_amd64.AppImage` + `.sig` | Портативний AppImage (окремий файл) і його підпис Minisign. |
@@ -34,8 +34,8 @@ Windows або дозвольте це зробити GitHub Actions.
 `latest.json`:
 
 ```bash
-git tag -a v0.1.7 -m "Lumen 0.1.7"
-git push origin v0.1.7
+git tag -a v0.1.8 -m "Lumen 0.1.8"
+git push origin v0.1.8
 ```
 
 Робочий процес `.github/workflows/build.yml`:
@@ -70,8 +70,8 @@ git push origin v0.1.7
 назвами:
 
 ```bash
-git tag -f -a v0.1.7 -m "Lumen 0.1.7"
-git push --force origin v0.1.7
+git tag -f -a v0.1.8 -m "Lumen 0.1.8"
+git push --force origin v0.1.8
 ```
 
 ## Варіант B — локальна збірка

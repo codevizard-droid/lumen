@@ -1,7 +1,7 @@
 # Lumen — інсталятори
 
 Інсталятори Lumen для кожної платформи. Зібрані файли не зберігаються в git —
-їх додає до GitHub Releases CI. Lumen 0.1.7 — нативний застосунок на
+їх додає до GitHub Releases CI. Lumen 0.1.8 — нативний застосунок на
 Rust + Slint, тому для збірки не потрібні Node, Tauri, WebKitGTK чи WebView2.
 
 ```
@@ -18,7 +18,7 @@ Installers/
 
 | Файл | Опис |
 | --- | --- |
-| `Lumen_v<версія>_linux_x86_64.tar.gz` | Містить бінарний файл `lumen`, `install.sh`, `uninstall.sh`, `lumen.svg` та `README.txt` |
+| `Lumen_v<версія>_linux_x86_64.tar.gz` | Містить бінарний файл `lumen`, `install.sh`, `uninstall.sh`, `lumen.svg`, `README.txt`, `LICENSE`, `NOTICE`, `TRADEMARK.md`, `THIRD_PARTY_NOTICES.md` і `licenses/` |
 | `Lumen_<версія>_amd64.AppImage` + `.sig` | Портативний AppImage (окремий файл у релізі) і підпис Minisign |
 | `lumen-linux-x86_64` + `.sig` | Сирий автономний бінарник для автооновлення `tar.gz`-варіанта |
 | `latest.json` | Маніфест автооновлення Lumen (генерується з реальних `.sig`) |
@@ -87,12 +87,22 @@ Windows-інсталятор збирається на `windows-latest` чере
 Реліз містить `latest.json` і `.sig`-підписи Minisign. Застосунок перевіряє
 оновлення під час запуску та в Налаштуваннях. Підписи створює
 `crates/lumen-sign` тим самим ключем і у тому самому форматі, що й
-`tauri signer` у 0.1.6, тому 0.1.6 може оновитися до 0.1.7. GitHub Releases
+`tauri signer` у 0.1.6, тому 0.1.6 може оновитися до 0.1.7, а 0.1.7 — до
+0.1.8. GitHub Releases
 download URL не приймає авторизацію: поки репозиторій приватний,
 `latest.json` повертає 404 і автооновлення недоступне. Воно запрацює після
 відкриття репозиторію або публікації активів у публічному дзеркалі (див.
 [`windows/README.md`](windows/README.md)). Деталі рішення —
 [`docs/adr/ADR-012-minisign-auto-update.md`](../docs/adr/ADR-012-minisign-auto-update.md).
+
+## Ліцензія та бренд
+
+Код Lumen ліцензовано під GNU AGPL-3.0-or-later (`LICENSE`); форки мають
+залишатися під AGPL і надавати вихідний код. Назва Lumen, логотип та іконка
+не ліцензуються для форків (`TRADEMARK.md`). Сторонні компоненти й тексти
+ліцензій — у `THIRD_PARTY_NOTICES.md`, `NOTICE` та `licenses/`. Linux-архів і
+AppImage містять ці файли; Windows-інсталятор показує сторінку ліцензії та
+встановлює їх у `$INSTDIR\licenses`.
 
 ## Контрольні суми
 

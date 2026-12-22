@@ -1,8 +1,8 @@
 ; Lumen NSIS installer (native Rust/Slint build; no Tauri/WebView).
 ;
 ; Build from the repository root:
-;   makensis /DVERSION=0.1.7 /DSOURCE_EXE=<abs path to lumen.exe> ^
-;            /DOUTFILE=<abs path to Lumen_0.1.7_x64-setup.exe> ^
+;   makensis /DVERSION=0.1.8 /DSOURCE_EXE=<abs path to lumen.exe> ^
+;            /DOUTFILE=<abs path to Lumen_0.1.8_x64-setup.exe> ^
 ;            /DICON_FILE=<abs path to lumen.ico> Installers\windows\lumen.nsi
 ;
 ; Per-user install ($LOCALAPPDATA\Programs\Lumen), no administrator rights.
@@ -25,6 +25,9 @@ Unicode true
 !ifndef ICON_FILE
   !define ICON_FILE "lumen.ico"
 !endif
+!ifndef REPO_ROOT
+  !define REPO_ROOT "..\.."
+!endif
 
 Name "Lumen ${VERSION}"
 OutFile "${OUTFILE}"
@@ -43,12 +46,13 @@ VIAddVersionKey /LANG=1033 "FileDescription" "Lumen — Universal Search"
 VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}"
 VIAddVersionKey /LANG=1033 "ProductVersion" "${VERSION}"
 VIAddVersionKey /LANG=1033 "CompanyName" "Lumen"
-VIAddVersionKey /LANG=1033 "LegalCopyright" "AGPL-3.0-or-later"
+VIAddVersionKey /LANG=1033 "LegalCopyright" "Copyright (C) 2024-2026 Lumen Contributors. AGPL-3.0-or-later."
 
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_RUN "$INSTDIR\lumen.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Launch Lumen"
 !insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_LICENSE "${REPO_ROOT}\LICENSE"
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
@@ -75,6 +79,14 @@ Section "Lumen" SecMain
 
   SetOutPath "$INSTDIR"
   File "${SOURCE_EXE}"
+  File "${REPO_ROOT}\LICENSE"
+  File "${REPO_ROOT}\NOTICE"
+  File "${REPO_ROOT}\TRADEMARK.md"
+  File "${REPO_ROOT}\THIRD_PARTY_NOTICES.md"
+  SetOutPath "$INSTDIR\licenses"
+  File "${REPO_ROOT}\licenses\*.txt"
+  File "${REPO_ROOT}\licenses\README.md"
+  SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   CreateDirectory "$SMPROGRAMS\Lumen"
@@ -114,6 +126,13 @@ Section "Uninstall"
 
   Delete "$INSTDIR\lumen.exe"
   Delete "$INSTDIR\uninstall.exe"
+  Delete "$INSTDIR\LICENSE"
+  Delete "$INSTDIR\NOTICE"
+  Delete "$INSTDIR\TRADEMARK.md"
+  Delete "$INSTDIR\THIRD_PARTY_NOTICES.md"
+  Delete "$INSTDIR\licenses\*.txt"
+  Delete "$INSTDIR\licenses\README.md"
+  RMDir "$INSTDIR\licenses"
   RMDir "$INSTDIR"
 
   Delete "$SMPROGRAMS\Lumen\Lumen.lnk"

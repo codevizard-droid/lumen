@@ -1,3 +1,6 @@
+// Copyright (C) 2024-2026 Lumen Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 //! Transport-agnostic event sink.
 //!
 //! The core never knows how events reach the interface. The Tauri adapter maps

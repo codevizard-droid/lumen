@@ -1,3 +1,6 @@
+// Copyright (C) 2024-2026 Lumen Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 // Lumen — native Slint application shell (Stage 2, ADR-015).
 //
 // No WebView, HTML, CSS or JavaScript: every control below is rendered by
@@ -2975,7 +2978,7 @@ component SettingsView inherits Rectangle {
 component AboutDialog inherits Rectangle {
     in-out property <bool> shown: false;
     in-out property <int> lang: 0;
-    in-out property <string> app-version: "0.1.7";
+    in-out property <string> app-version: "0.1.8";
     in-out property <string> platform-label;
     callback closed();
 
@@ -2998,7 +3001,7 @@ component AboutDialog inherits Rectangle {
 
     Rectangle {
         width: 460px;
-        height: 514px;
+        height: 552px;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2 + (root.shown ? 0px : 16px);
         border-radius: 24px;
@@ -3108,6 +3111,17 @@ component AboutDialog inherits Rectangle {
                 value: "AGPL-3.0-or-later";
             }
 
+            AboutRow {
+                label: root.lang == 0 ? "Source" : root.lang == 1 ? "Джерело" : "Источник";
+                value: "github.com/codevizard-droid/lumen";
+            }
+
+            Text {
+                text: "Copyright (C) 2024-2026 Lumen Contributors";
+                color: #b7accb;
+                font-size: 11px;
+            }
+
             Rectangle { height: 10px; }
 
             Text {
@@ -3125,7 +3139,7 @@ component AboutDialog inherits Rectangle {
             Rectangle { height: 6px; }
 
             Rectangle {
-                height: 148px;
+                height: 190px;
                 border-radius: 12px;
                 background: #ffffff08;
                 border-width: 1px;
@@ -3151,29 +3165,35 @@ component AboutDialog inherits Rectangle {
                             font-size: 11px;
                         }
                         Text {
-                            text: "Slint 1.19 — GPL-3.0 / AGPL-3.0 (royalty-free linking for AGPL apps)";
+                            text: "Copyright (C) 2024-2026 Lumen Contributors. No warranty; see LICENSE.";
                             color: #b7accb;
                             font-size: 11px;
                             wrap: word-wrap;
                         }
                         Text {
-                            text: "Noto Sans Regular, Bold — SIL Open Font License 1.1";
+                            text: "Slint 1.19 — GPL-3.0-only (or royalty-free / commercial; Lumen uses GPL-3.0)";
                             color: #b7accb;
                             font-size: 11px;
                             wrap: word-wrap;
                         }
                         Text {
-                            text: "Rust crates (librqbit, tokio, reqwest, sqlx, serde, scraper, sha2, flate2, minisign-verify, …) — MIT / Apache-2.0 / ISC / BSD";
+                            text: "Noto Sans Regular, Bold — SIL Open Font License 1.1 (fonts/OFL.txt)";
+                            color: #b7accb;
+                            font-size: 11px;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: "Rust crates (librqbit, tokio, reqwest, sqlx, serde, scraper, sha2, flate2, image, minisign-verify, …) — MIT / Apache-2.0 / ISC / BSD / MPL-2.0 / Unicode-3.0 / Zlib";
                             color: #b7accb;
                             font-size: 11px;
                             wrap: word-wrap;
                         }
                         Text {
                             text: root.lang == 0
-                                ? "Full license texts are in LICENSE and NOTICE in the source repository."
+                                ? "Full texts: LICENSE, NOTICE, THIRD_PARTY_NOTICES.md and licenses/ in github.com/codevizard-droid/lumen. The Lumen name and logo are not licensed for forks (TRADEMARK.md)."
                                 : root.lang == 1
-                                    ? "Повні тексти ліцензій — у LICENSE та NOTICE у репозиторії."
-                                    : "Полные тексты лицензий — в LICENSE и NOTICE в репозитории.";
+                                    ? "Повні тексти: LICENSE, NOTICE, THIRD_PARTY_NOTICES.md і licenses/ у github.com/codevizard-droid/lumen. Назва й логотип Lumen не ліцензуються для форків (TRADEMARK.md)."
+                                    : "Полные тексты: LICENSE, NOTICE, THIRD_PARTY_NOTICES.md и licenses/ в github.com/codevizard-droid/lumen. Название и логотип Lumen не лицензируются для форков (TRADEMARK.md).";
                             color: #8f84a8;
                             font-size: 11px;
                             wrap: word-wrap;
@@ -7082,7 +7102,7 @@ export component AppWindow inherits Window {
     in-out property <int> current-view: 0;
     in-out property <string> query;
     in-out property <int> category: 0;
-    in-out property <string> app-version: "0.1.7";
+    in-out property <string> app-version: "0.1.8";
     in-out property <string> download-dir;
     in-out property <string> platform-label;
     property <bool> launched: false;

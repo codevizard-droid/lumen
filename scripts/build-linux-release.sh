@@ -55,7 +55,12 @@ cp "${ROOT}/Installers/linux/README.txt" \
    "${ROOT}/Installers/linux/install.sh" \
    "${ROOT}/Installers/linux/uninstall.sh" \
    "${ROOT}/Installers/linux/lumen.svg" \
+   "${ROOT}/LICENSE" \
+   "${ROOT}/NOTICE" \
+   "${ROOT}/TRADEMARK.md" \
+   "${ROOT}/THIRD_PARTY_NOTICES.md" \
    "${OUT}/release/"
+cp -r "${ROOT}/licenses" "${OUT}/release/licenses"
 cp "${BIN}" "${OUT}/release/lumen"
 chmod 755 "${OUT}/release/lumen" "${OUT}/release/install.sh" "${OUT}/release/uninstall.sh"
 tar -czf "${OUT}/Lumen_v${VERSION}_linux_x86_64.tar.gz" -C "${OUT}/release" .
@@ -91,6 +96,10 @@ Keywords=search;download;files;apps;media;
 StartupNotify=true
 DESKTOP
   cp "${ROOT}/Installers/linux/lumen.svg" "${APPDIR}/lumen.svg"
+  mkdir -p "${APPDIR}/usr/share/doc/lumen"
+  cp "${ROOT}/LICENSE" "${ROOT}/NOTICE" "${ROOT}/TRADEMARK.md" \
+     "${ROOT}/THIRD_PARTY_NOTICES.md" "${APPDIR}/usr/share/doc/lumen/"
+  cp -r "${ROOT}/licenses" "${APPDIR}/usr/share/doc/lumen/licenses"
   # AppImage needs an ELF or AppRun; appimagetool may require FUSE, so callers
   # can wrap it with --appimage-extract-and-run via APPIMAGETOOL if needed.
   ARCH=x86_64 "${APPIMAGETOOL}" --no-appstream "${APPDIR}" \

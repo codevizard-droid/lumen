@@ -1,3 +1,6 @@
+// Copyright (C) 2024-2026 Lumen Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 //! Native desktop integration for the Slint shell (Stage 7).
 //!
 //! Opening files/folders, revealing items in the system file manager, desktop

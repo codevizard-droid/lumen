@@ -1,3 +1,6 @@
+// Copyright (C) 2024-2026 Lumen Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 //! Driver centre.
 //!
 //! The centre answers one question: *where does this machine get a driver for

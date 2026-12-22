@@ -1,3 +1,6 @@
+// Copyright (C) 2024-2026 Lumen Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 //! Lumen backend core — everything behind the interface, independent of any
 //! GUI toolkit (ADR-015, Stage 1).
 //!

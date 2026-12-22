@@ -3,7 +3,7 @@
 Status: APPROVED
 Date: 2026-12-22
 Record type: Prospective
-Implemented in: unreleased `main` (next release v0.1.8)
+Implemented in: v0.1.8
 Supersedes: —
 Superseded by: —
 

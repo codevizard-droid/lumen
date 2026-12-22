@@ -1,3 +1,6 @@
+// Copyright (C) 2024-2026 Lumen Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 //! Sign a Lumen release artifact with the project's Minisign update key.
 //!
 //! The output is `<file>.sig`, containing the base64-encoded Minisign
