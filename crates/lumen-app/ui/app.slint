@@ -8,12 +8,38 @@
 import "../fonts/NotoSans-Regular.ttf";
 import "../fonts/NotoSans-Bold.ttf";
 
+// ── Design tokens ─────────────────────────────────────────────────────────
+// One place for the richer colour system. Existing screens keep their violet
+// base; sections and categories pick an accent from this set so every area of
+// the app is recognisable without leaving the dark, technical style.
+global Palette {
+    out property <color> violet: #b79cff;
+    out property <color> violet-soft: #c4a7e7;
+    out property <color> cyan: #6fd3e0;
+    out property <color> amber: #f0b36a;
+    out property <color> coral: #ff8e7a;
+    out property <color> mint: #7fe0b0;
+    out property <color> pink: #f29bd0;
+    out property <color> blue: #8fb8f6;
+    out property <color> text: #f2ecfb;
+    out property <color> muted: #9c92b4;
+    out property <color> faint: #7f7597;
+    out property <color> panel: #ffffff08;
+    out property <color> border: #ffffff14;
+}
+
 // Data pushed from `lumen-core` (Stage 3). Labels are already localized by the
 // Rust host so the UI layer stays declarative and fast.
 export struct TileData {
     index: int,
     title: string,
     icon-kind: int,
+    category-label: string,
+    category-tone: int,      // 0 apps · 1 documents · 2 media · 3 archives · 4 other
+    image: image,
+    has-image: bool,
+    summary: string,         // source kind + host
+    description: string,
     trust-level: int,
     trust-label: string,
     rating: string,
@@ -73,6 +99,10 @@ export struct TorrentPeerData {
 
 export struct SourceData {
     source-label: string,
+    source-kind: int,        // 0 official · 1 web · 2 torrent · 3 package manager
+    host: string,
+    explanation: string,
+    is-magnet: bool,
     detail: string,
     trust-level: int,
     trust-label: string,
@@ -104,10 +134,15 @@ export struct DriverData {
 }
 
 export struct DeviceData {
+    index: int,
     name: string,
     class-label: string,
+    class-tone: int,         // 0 display · 1 audio · 2 network · 3 storage · 4 input · 5 other
     manufacturer: string,
     hardware-id: string,
+    all-ids: string,
+    driver-version: string,
+    has-driver-version: bool,
     is-problem: bool,
     status-label: string,
     has-id: bool,
@@ -121,14 +156,21 @@ export struct UpdateData {
     source: string,
     source-level: int,
     command: string,
+    needs-root: bool,
+    has-command: bool,
 }
 
 export struct InstalledData {
     name: string,
+    id: string,
     version: string,
     source: string,
     source-level: int,
     detail: string,
+    publisher: string,
+    location: string,
+    has-location: bool,
+    is-selected: bool,
 }
 
 export struct SourceChipData {
@@ -201,6 +243,7 @@ component NavItem inherits Rectangle {
     in-out property <string> label;
     in-out property <int> icon-kind: 0;
     in-out property <bool> active: false;
+    in-out property <color> accent: Palette.violet;
     callback picked();
     accessible-role: button;
     accessible-label: root.label;
@@ -210,12 +253,12 @@ component NavItem inherits Rectangle {
     background: ta.pressed
         ? #ffffff16
         : root.active
-            ? @linear-gradient(90deg, #c4a7e72e 0%, #8fb8f61a 100%)
+            ? @linear-gradient(90deg, root.accent.with-alpha(0.22) 0%, root.accent.with-alpha(0.05) 100%)
             : ta.has-hover
                 ? #ffffff0c
                 : transparent;
     border-width: 1px;
-    border-color: root.active ? #c4a7e74d : transparent;
+    border-color: root.active ? root.accent.with-alpha(0.38) : transparent;
     animate background { duration: 160ms; easing: ease-out; }
     animate border-color { duration: 160ms; easing: ease-out; }
 
@@ -229,7 +272,7 @@ component NavItem inherits Rectangle {
 
         Icon {
             kind: root.icon-kind;
-            color: root.active ? #f0e4ff : ta.has-hover ? #cfc5e2 : #8f84a8;
+            color: root.active ? root.accent : ta.has-hover ? #cfc5e2 : #8f84a8;
         }
 
         Text {
@@ -247,7 +290,7 @@ component NavItem inherits Rectangle {
         width: 3px;
         height: parent.height - 24px;
         border-radius: 2px;
-        background: @linear-gradient(180deg, #c4a7e7 0%, #8fb8f6 100%);
+        background: root.accent;
         opacity: root.active ? 1 : 0;
         animate opacity { duration: 180ms; easing: ease-out; }
     }
@@ -358,6 +401,7 @@ component ActionButton inherits Rectangle {
 component Pill inherits Rectangle {
     in-out property <string> text;
     in-out property <bool> active: false;
+    in-out property <color> accent: Palette.violet;
     callback picked();
     accessible-role: button;
     accessible-label: root.text;
@@ -365,7 +409,7 @@ component Pill inherits Rectangle {
     height: 36px;
     border-radius: 18px;
     background: root.active
-        ? @linear-gradient(90deg, #c4a7e7 0%, #8fb8f6 100%)
+        ? @linear-gradient(90deg, root.accent 0%, root.accent.mix(#ffffff, 0.22) 100%)
         : ta.has-hover
             ? #ffffff14
             : #ffffff0a;
@@ -375,15 +419,15 @@ component Pill inherits Rectangle {
     animate border-color { duration: 170ms; easing: ease-out; }
 
     HorizontalLayout {
-        padding-left: 15px;
-        padding-right: 15px;
+        padding-left: 13px;
+        padding-right: 13px;
         alignment: center;
         cross-axis-alignment: center;
 
         Text {
             text: root.text;
             color: root.active ? #171021 : #cfc5e2;
-            font-size: 13px;
+            font-size: 12px;
             font-weight: 600;
         }
     }
@@ -551,90 +595,122 @@ component TileCard inherits Rectangle {
     accessible-role: button;
     accessible-label: root.data.title;
 
-    height: 86px;
+    property <color> tone: root.data.category-tone == 0 ? Palette.violet
+        : root.data.category-tone == 1 ? Palette.blue
+        : root.data.category-tone == 2 ? Palette.coral
+        : root.data.category-tone == 3 ? Palette.amber
+        : Palette.mint;
+
+    height: 108px;
     border-radius: 16px;
-    background: ta.pressed ? #ffffff10 : ta.has-hover ? #ffffff0b : #ffffff07;
+    background: ta.pressed
+        ? #ffffff12
+        : ta.has-hover
+            ? root.tone.with-alpha(0.10)
+            : #ffffff06;
     border-width: 1px;
-    border-color: ta.has-hover ? #c4a7e74a : #ffffff10;
-    drop-shadow-blur: ta.has-hover ? 22px : 0px;
-    drop-shadow-color: #c4a7e71c;
+    border-color: ta.has-hover ? root.tone.with-alpha(0.45) : #ffffff10;
+    drop-shadow-blur: ta.has-hover ? 24px : 0px;
+    drop-shadow-color: root.tone.with-alpha(0.22);
     animate background { duration: 160ms; easing: ease-out; }
     animate border-color { duration: 160ms; easing: ease-out; }
     animate drop-shadow-blur { duration: 180ms; easing: ease-out; }
 
+    // Category accent strip on the left edge.
+    Rectangle {
+        x: 0;
+        y: 14px;
+        width: 3px;
+        height: parent.height - 28px;
+        border-radius: 2px;
+        background: root.tone;
+        opacity: ta.has-hover ? 1 : 0.55;
+        animate opacity { duration: 160ms; easing: ease-out; }
+    }
+
     HorizontalLayout {
-        padding-left: 14px;
+        padding-left: 16px;
         padding-right: 12px;
-        spacing: 12px;
+        spacing: 13px;
         cross-axis-alignment: center;
 
+        // Icon: real favicon when available, otherwise coloured category glyph.
         Rectangle {
-            width: 48px;
-            height: 48px;
-            border-radius: 14px;
-            background: @linear-gradient(135deg, #c4a7e71f 0%, #8fb8f615 55%, #a8d8a012 100%);
+            width: 56px;
+            height: 56px;
+            border-radius: 15px;
+            background: @linear-gradient(135deg, root.tone.with-alpha(0.26) 0%, root.tone.with-alpha(0.08) 100%);
             border-width: 1px;
-            border-color: #ffffff14;
+            border-color: root.tone.with-alpha(0.35);
+            clip: true;
 
-            Icon {
+            if root.data.has-image : Image {
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
-                width: 22px;
-                height: 22px;
+                width: 34px;
+                height: 34px;
+                source: root.data.image;
+                image-fit: contain;
+            }
+            if !root.data.has-image : Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 26px;
+                height: 26px;
                 kind: root.data.icon-kind;
-                color: #d5c8ee;
+                color: root.tone;
             }
         }
 
         VerticalLayout {
             horizontal-stretch: 1;
-            spacing: 5px;
-
-            Text {
-                text: root.data.title;
-                color: #f2ecfb;
-                font-size: 14px;
-                font-weight: 700;
-                overflow: elide;
-            }
+            spacing: 4px;
 
             HorizontalLayout {
-                spacing: 6px;
+                spacing: 7px;
                 cross-axis-alignment: center;
 
-                TrustBadge {
-                    level: root.data.trust-level;
-                    text: root.data.trust-label;
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.data.title;
+                    color: #f6f0ff;
+                    font-size: 15px;
+                    font-weight: 700;
+                    overflow: elide;
                 }
 
-                Text {
-                    text: root.data.rating;
-                    color: #e8c07dcc;
-                    font-size: 10px;
-                    letter-spacing: 0.5px;
-                }
-
-                Text {
-                    text: root.data.sources-label;
-                    color: #9c92b4;
-                    font-size: 11px;
-                }
-
-                Text {
-                    visible: root.data.size-label != "";
-                    text: root.data.size-label;
-                    color: #9c92b4;
-                    font-size: 11px;
+                // Category badge — explains at a glance what kind of file this is.
+                Rectangle {
+                    height: 20px;
+                    border-radius: 6px;
+                    background: root.tone.with-alpha(0.16);
+                    border-width: 1px;
+                    border-color: root.tone.with-alpha(0.38);
+                    HorizontalLayout {
+                        padding-left: 7px;
+                        padding-right: 7px;
+                        alignment: center;
+                        cross-axis-alignment: center;
+                        Text {
+                            text: root.data.category-label;
+                            color: root.tone;
+                            font-size: 10px;
+                            font-weight: 700;
+                            letter-spacing: 0.4px;
+                        }
+                    }
                 }
 
                 Rectangle {
                     visible: root.data.kind-label != "";
-                    height: 18px;
+                    height: 20px;
                     border-radius: 6px;
-                    background: #c4a7e714;
+                    background: #ffffff0d;
+                    border-width: 1px;
+                    border-color: #ffffff1c;
                     HorizontalLayout {
-                        padding-left: 6px;
-                        padding-right: 6px;
+                        padding-left: 7px;
+                        padding-right: 7px;
                         alignment: center;
                         cross-axis-alignment: center;
                         Text {
@@ -646,9 +722,49 @@ component TileCard inherits Rectangle {
                         }
                     }
                 }
+            }
 
+            HorizontalLayout {
+                spacing: 7px;
+                cross-axis-alignment: center;
+
+                TrustBadge {
+                    level: root.data.trust-level;
+                    text: root.data.trust-label;
+                }
+                Text {
+                    text: root.data.rating;
+                    color: #e8c07dcc;
+                    font-size: 10px;
+                    letter-spacing: 0.5px;
+                }
+                Rectangle { width: 1px; height: 12px; background: #ffffff1c; }
+                Text {
+                    text: root.data.summary;
+                    color: #b7accb;
+                    font-size: 11px;
+                    overflow: elide;
+                }
                 Rectangle { horizontal-stretch: 1; }
+                Text {
+                    visible: root.data.size-label != "";
+                    text: root.data.size-label;
+                    color: #9c92b4;
+                    font-size: 11px;
+                }
+            }
 
+            HorizontalLayout {
+                spacing: 8px;
+                cross-axis-alignment: center;
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.data.description != "" ? root.data.description : root.data.sources_label;
+                    color: #8f84a8;
+                    font-size: 11px;
+                    overflow: elide;
+                }
                 Text {
                     visible: root.data.warning-label != "";
                     text: root.data.warning-label;
@@ -659,10 +775,18 @@ component TileCard inherits Rectangle {
             }
         }
 
-        Text {
-            text: "›";
-            color: ta.has-hover ? #e7dff5 : #6f6685;
-            font-size: 20px;
+        Rectangle {
+            width: 28px;
+            height: 28px;
+            border-radius: 9px;
+            background: ta.has-hover ? root.tone.with-alpha(0.22) : #ffffff08;
+            Text {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2 - 1px;
+                text: "›";
+                color: ta.has-hover ? #ffffff : #8f84a8;
+                font-size: 18px;
+            }
         }
     }
 
@@ -763,9 +887,9 @@ component SearchView inherits Rectangle {
             border-radius: 18px;
             background: #ffffff0a;
             border-width: 1px;
-            border-color: input.has-focus ? #c4a7e7aa : #ffffff1f;
-            drop-shadow-blur: input.has-focus ? 26px : 0px;
-            drop-shadow-color: #c4a7e733;
+            border-color: input.has-focus ? Palette.violet.with-alpha(0.75) : #ffffff1f;
+            drop-shadow-blur: input.has-focus ? 28px : 0px;
+            drop-shadow-color: Palette.violet.with-alpha(0.28);
             animate border-color { duration: 160ms; easing: ease-out; }
             animate drop-shadow-blur { duration: 180ms; easing: ease-out; }
 
@@ -836,26 +960,31 @@ component SearchView inherits Rectangle {
             Pill {
                 text: root.lang == 0 ? "All" : root.lang == 1 ? "Усе" : "Всё";
                 active: root.category == 0;
+                accent: Palette.violet;
                 picked => { root.category-picked(0); }
             }
             Pill {
                 text: root.lang == 0 ? "Apps" : root.lang == 1 ? "Програми" : "Программы";
                 active: root.category == 1;
+                accent: Palette.violet;
                 picked => { root.category-picked(1); }
             }
             Pill {
                 text: root.lang == 0 ? "Documents" : root.lang == 1 ? "Документи" : "Документы";
                 active: root.category == 2;
+                accent: Palette.blue;
                 picked => { root.category-picked(2); }
             }
             Pill {
                 text: root.lang == 0 ? "Media" : root.lang == 1 ? "Медіа" : "Медиа";
                 active: root.category == 3;
+                accent: Palette.coral;
                 picked => { root.category-picked(3); }
             }
             Pill {
                 text: root.lang == 0 ? "Archives" : root.lang == 1 ? "Архіви" : "Архивы";
                 active: root.category == 4;
+                accent: Palette.amber;
                 picked => { root.category-picked(4); }
             }
             Rectangle { horizontal-stretch: 1; }
@@ -966,7 +1095,7 @@ component SearchView inherits Rectangle {
                 animate opacity { duration: 650ms; easing: ease-in-out; }
 
                 for i in 5 : Rectangle {
-                    height: 86px;
+                    height: 108px;
                     border-radius: 16px;
                     background: #ffffff06;
                     border-width: 1px;
@@ -1046,7 +1175,7 @@ component SearchView inherits Rectangle {
                             spacing: 10px;
 
                             for row in root.tile-rows : HorizontalLayout {
-                                height: 86px;
+                                height: 108px;
                                 spacing: 10px;
 
                                 TileCard {
@@ -2665,6 +2794,76 @@ component SettingsView inherits Rectangle {
                     }
                 }
 
+                // Administrator rights for package updates (ADR-016)
+                Rectangle {
+                    border-radius: 18px;
+                    background: Palette.amber.with-alpha(0.05);
+                    border-width: 1px;
+                    border-color: Palette.amber.with-alpha(0.25);
+
+                    VerticalLayout {
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        padding-top: 16px;
+                        padding-bottom: 16px;
+                        spacing: 8px;
+
+                        HorizontalLayout {
+                            spacing: 12px;
+                            cross-axis-alignment: center;
+                            Rectangle {
+                                width: 34px;
+                                height: 34px;
+                                border-radius: 11px;
+                                background: Palette.amber.with-alpha(0.16);
+                                border-width: 1px;
+                                border-color: Palette.amber.with-alpha(0.38);
+                                Icon {
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    width: 18px;
+                                    height: 18px;
+                                    kind: 11;
+                                    color: Palette.amber;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                Text {
+                                    text: root.lang == 0
+                                        ? "Administrator rights for updates"
+                                        : root.lang == 1
+                                            ? "Права адміністратора для оновлень"
+                                            : "Права администратора для обновлений";
+                                    color: #e7dff5;
+                                    font-size: 15px;
+                                    font-weight: 600;
+                                }
+                                Text {
+                                    text: root.lang == 0
+                                        ? "Packages that need root are updated inside Lumen through sudo."
+                                        : root.lang == 1
+                                            ? "Пакети, яким потрібен root, оновлюються в Lumen через sudo."
+                                            : "Пакеты, которым нужен root, обновляются в Lumen через sudo.";
+                                    color: #8f84a8;
+                                    font-size: 12px;
+                                }
+                            }
+                        }
+                        Text {
+                            text: root.lang == 0
+                                ? "The password is requested in a dialog for each update run and is never saved: no keyring entry, no configuration file and no sudoers rule. The Details log never includes it."
+                                : root.lang == 1
+                                    ? "Пароль запитується в діалозі для кожного запуску оновлень і ніколи не зберігається: без запису в ключниці, файлі налаштувань чи правилі sudoers. Журнал деталей його не містить."
+                                    : "Пароль запрашивается в диалоге для каждого запуска обновлений и никогда не сохраняется: без записи в связке ключей, файле настроек или правиле sudoers. Журнал деталей его не содержит.";
+                            color: #a79cbe;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
                 // About
                 Rectangle {
                     border-radius: 18px;
@@ -2992,11 +3191,20 @@ component SourceRow inherits Rectangle {
     in-out property <bool> busy: false;
     callback picked();
 
-    height: 66px;
+    property <color> kind-color: root.data.source-kind == 0 ? Palette.mint
+        : root.data.source-kind == 1 ? Palette.blue
+        : root.data.source-kind == 2 ? Palette.amber
+        : Palette.pink;
+    property <int> kind-icon: root.data.source-kind == 0 ? 11
+        : root.data.source-kind == 1 ? 4
+        : root.data.source-kind == 2 ? 1
+        : 2;
+
+    height: 88px;
     border-radius: 14px;
-    background: #ffffff07;
+    background: row-ta.has-hover ? root.kind-color.with-alpha(0.07) : #ffffff06;
     border-width: 1px;
-    border-color: row-ta.has-hover ? #ffffff24 : #ffffff10;
+    border-color: row-ta.has-hover ? root.kind-color.with-alpha(0.38) : #ffffff10;
     animate background { duration: 150ms; easing: ease-out; }
     animate border-color { duration: 150ms; easing: ease-out; }
 
@@ -3007,20 +3215,20 @@ component SourceRow inherits Rectangle {
         cross-axis-alignment: center;
 
         Rectangle {
-            width: 36px;
-            height: 36px;
-            border-radius: 11px;
-            background: root.data.trust-level == 0 ? #a8d8a016 : root.data.trust-level == 1 ? #8fb8f616 : #e8c07d14;
+            width: 40px;
+            height: 40px;
+            border-radius: 12px;
+            background: root.kind-color.with-alpha(0.16);
             border-width: 1px;
-            border-color: root.data.trust-level == 0 ? #a8d8a040 : root.data.trust-level == 1 ? #8fb8f640 : #e8c07d3d;
+            border-color: root.kind-color.with-alpha(0.4);
 
             Icon {
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
-                width: 18px;
-                height: 18px;
-                kind: 11;
-                color: root.data.trust-level == 0 ? #a8d8a0 : root.data.trust-level == 1 ? #8fb8f6 : #e8c07d;
+                width: 19px;
+                height: 19px;
+                kind: root.kind-icon;
+                color: root.kind-color;
             }
         }
 
@@ -3034,7 +3242,7 @@ component SourceRow inherits Rectangle {
 
                 Text {
                     text: root.data.source-label;
-                    color: #f2ecfb;
+                    color: #f6f0ff;
                     font-size: 13px;
                     font-weight: 700;
                     overflow: elide;
@@ -3074,6 +3282,30 @@ component SourceRow inherits Rectangle {
                         }
                     }
                 }
+
+                Rectangle { horizontal-stretch: 1; }
+
+                Text {
+                    visible: root.data.size-label != "";
+                    text: root.data.size-label;
+                    color: #b7accb;
+                    font-size: 11px;
+                    font-weight: 600;
+                }
+                Text {
+                    visible: root.data.seeders-label != "";
+                    text: root.data.seeders-label;
+                    color: #b7accb;
+                    font-size: 11px;
+                }
+            }
+
+            // What this source is and why it is (or is not) trusted.
+            Text {
+                text: root.data.explanation;
+                color: #a79cbe;
+                font-size: 11px;
+                overflow: elide;
             }
 
             HorizontalLayout {
@@ -3081,25 +3313,21 @@ component SourceRow inherits Rectangle {
                 cross-axis-alignment: center;
 
                 Text {
-                    visible: root.data.detail != "";
+                    visible: root.data.host != "";
+                    text: "◉ " + root.data.host;
+                    color: root.kind-color;
+                    font-size: 10px;
+                    font-weight: 600;
+                    overflow: elide;
+                }
+                Text {
+                    visible: root.data.detail != "" && root.data.detail != root.data.host;
                     text: root.data.detail;
-                    color: #9c92b4;
-                    font-size: 11px;
+                    color: #7f7597;
+                    font-size: 10px;
                     overflow: elide;
                 }
                 Rectangle { horizontal-stretch: 1; }
-                Text {
-                    visible: root.data.size-label != "";
-                    text: root.data.size-label;
-                    color: #9c92b4;
-                    font-size: 11px;
-                }
-                Text {
-                    visible: root.data.seeders-label != "";
-                    text: root.data.seeders-label;
-                    color: #9c92b4;
-                    font-size: 11px;
-                }
             }
         }
 
@@ -3149,8 +3377,8 @@ component SourceDialog inherits Rectangle {
     }
 
     Rectangle {
-        width: 600px;
-        height: 430px;
+        width: 640px;
+        height: 480px;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2 + (root.shown ? 0px : 16px);
         border-radius: 24px;
@@ -3184,9 +3412,9 @@ component SourceDialog inherits Rectangle {
                     width: 42px;
                     height: 42px;
                     border-radius: 13px;
-                    background: @linear-gradient(135deg, #c4a7e72e 0%, #8fb8f61f 100%);
+                    background: @linear-gradient(135deg, Palette.violet.with-alpha(0.26) 0%, Palette.cyan.with-alpha(0.14) 100%);
                     border-width: 1px;
-                    border-color: #ffffff1c;
+                    border-color: Palette.violet.with-alpha(0.35);
 
                     Icon {
                         x: (parent.width - self.width) / 2;
@@ -3194,7 +3422,7 @@ component SourceDialog inherits Rectangle {
                         width: 21px;
                         height: 21px;
                         kind: 4;
-                        color: #d9c9f2;
+                        color: Palette.violet;
                     }
                 }
 
@@ -3603,213 +3831,458 @@ component DriverCard inherits Rectangle {
     callback download();
     callback install();
 
-    height: 106px;
-    border-radius: 18px;
-    background: root.data.best ? #c4a7e70f : #ffffff06;
-    border-width: 1px;
-    border-color: root.data.best ? #c4a7e755 : #ffffff10;
-
-    VerticalLayout {
-        padding-left: 16px;
-        padding-right: 14px;
-        padding-top: 12px;
-        padding-bottom: 10px;
-        spacing: 6px;
-
-        HorizontalLayout {
-            spacing: 8px;
-            cross-axis-alignment: center;
-
-            Text {
-                horizontal-stretch: 1;
-                text: root.data.title;
-                color: #f2ecfb;
-                font-size: 13px;
-                font-weight: 700;
-                overflow: elide;
-            }
-            Rectangle {
-                visible: root.data.best;
-                height: 20px;
-                border-radius: 6px;
-                background: @linear-gradient(90deg, #c4a7e7 0%, #8fb8f6 100%);
-                HorizontalLayout {
-                    padding-left: 7px;
-                    padding-right: 7px;
-                    alignment: center;
-                    cross-axis-alignment: center;
-                    Text {
-                        text: root.lang == 0 ? "BEST MATCH" : root.lang == 1 ? "НАЙКРАЩЕ" : "ЛУЧШЕЕ";
-                        color: #171021;
-                        font-size: 9px;
-                        font-weight: 700;
-                        letter-spacing: 0.5px;
-                    }
-                }
-            }
-        }
-
-        HorizontalLayout {
-            spacing: 6px;
-            cross-axis-alignment: center;
-
-            TrustBadge { level: root.data.trust-level; text: root.data.trust-label; }
-            SourceBadge { text: root.data.source-label; level: 2; }
-            SourceBadge {
-                visible: root.data.risk-label != "";
-                text: root.data.risk-label;
-                level: root.data.risk-level == 2 ? 4 : root.data.risk-level == 1 ? 3 : 0;
-            }
-            Text {
-                horizontal-stretch: 1;
-                text: root.data.meta;
-                color: #9c92b4;
-                font-size: 10px;
-                overflow: elide;
-            }
-        }
-
-        HorizontalLayout {
-            spacing: 8px;
-            cross-axis-alignment: center;
-
-            Rectangle {
-                height: 20px;
-                border-radius: 6px;
-                background: #ffffff09;
-                border-width: 1px;
-                border-color: #ffffff10;
-                HorizontalLayout {
-                    padding-left: 7px;
-                    padding-right: 7px;
-                    alignment: center;
-                    cross-axis-alignment: center;
-                    Text { text: root.data.products; color: #b7accb; font-size: 10px; }
-                }
-            }
-            Rectangle {
-                visible: root.data.classification != "";
-                height: 20px;
-                border-radius: 6px;
-                background: #ffffff09;
-                border-width: 1px;
-                border-color: #ffffff10;
-                HorizontalLayout {
-                    padding-left: 7px;
-                    padding-right: 7px;
-                    alignment: center;
-                    cross-axis-alignment: center;
-                    Text { text: root.data.classification; color: #b7accb; font-size: 10px; }
-                }
-            }
-            Rectangle { horizontal-stretch: 1; }
-
-            if root.data.has-url : MiniButton {
-                height: 30px;
-                text: root.data.action-label;
-                tone: root.data.can-install ? 0 : 4;
-                picked => { root.download(); }
-            }
-            if root.data.has-url && root.data.can-install : MiniButton {
-                height: 30px;
-                text: root.lang == 0 ? "Install" : root.lang == 1 ? "Встановити" : "Установить";
-                tone: 7;
-                picked => { root.install(); }
-            }
-            if !root.data.has-url : Text {
-                text: root.lang == 0 ? "Link is being prepared" : root.lang == 1 ? "Посилання готується" : "Ссылка готовится";
-                color: #8f84a8;
-                font-size: 11px;
-            }
-        }
-    }
-}
-
-component DeviceCard inherits Rectangle {
-    in-out property <int> lang: 0;
-    in-out property <DeviceData> data;
-    callback search();
-
-    height: 74px;
+    height: 88px;
     border-radius: 14px;
-    background: #ffffff06;
+    background: root.data.best ? Palette.violet.with-alpha(0.08) : #ffffff05;
     border-width: 1px;
-    border-color: #ffffff0e;
+    border-color: root.data.best ? Palette.violet.with-alpha(0.4) : #ffffff10;
 
     HorizontalLayout {
         padding-left: 14px;
         padding-right: 12px;
-        spacing: 10px;
+        spacing: 12px;
         cross-axis-alignment: center;
 
         Rectangle {
-            width: 34px;
-            height: 34px;
-            border-radius: 10px;
-            background: root.data.is-problem ? #e8c07d1a : #8fb8f61a;
+            width: 40px;
+            height: 40px;
+            border-radius: 12px;
+            background: root.data.best ? Palette.violet.with-alpha(0.2) : Palette.cyan.with-alpha(0.12);
             border-width: 1px;
-            border-color: root.data.is-problem ? #e8c07d45 : #8fb8f640;
-
+            border-color: root.data.best ? Palette.violet.with-alpha(0.45) : Palette.cyan.with-alpha(0.3);
             Icon {
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
-                width: 17px;
-                height: 17px;
+                width: 20px;
+                height: 20px;
                 kind: 2;
-                color: root.data.is-problem ? #e8c07d : #a9c7f7;
+                color: root.data.best ? Palette.violet : Palette.cyan;
             }
         }
 
         VerticalLayout {
             horizontal-stretch: 1;
-            spacing: 2px;
+            spacing: 4px;
+
+            HorizontalLayout {
+                spacing: 8px;
+                cross-axis-alignment: center;
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.data.title;
+                    color: #f6f0ff;
+                    font-size: 13px;
+                    font-weight: 700;
+                    overflow: elide;
+                }
+                Rectangle {
+                    visible: root.data.best;
+                    height: 19px;
+                    border-radius: 6px;
+                    background: @linear-gradient(90deg, Palette.violet 0%, Palette.cyan 100%);
+                    HorizontalLayout {
+                        padding-left: 7px;
+                        padding-right: 7px;
+                        alignment: center;
+                        cross-axis-alignment: center;
+                        Text {
+                            text: root.lang == 0 ? "BEST MATCH" : root.lang == 1 ? "НАЙКРАЩЕ" : "ЛУЧШЕЕ";
+                            color: #171021;
+                            font-size: 9px;
+                            font-weight: 700;
+                            letter-spacing: 0.5px;
+                        }
+                    }
+                }
+            }
 
             HorizontalLayout {
                 spacing: 6px;
                 cross-axis-alignment: center;
 
-                Text {
-                    text: root.data.name;
-                    color: #f2ecfb;
-                    font-size: 12px;
-                    font-weight: 700;
-                    overflow: elide;
-                }
-                Rectangle {
-                    visible: root.data.is-problem;
-                    height: 17px;
-                    border-radius: 5px;
-                    background: #e8c07d1c;
-                    border-width: 1px;
-                    border-color: #e8c07d45;
-                    HorizontalLayout {
-                        padding-left: 5px;
-                        padding-right: 5px;
-                        alignment: center;
-                        cross-axis-alignment: center;
-                        Text { text: root.data.status-label; color: #f0d49a; font-size: 9px; font-weight: 700; }
-                    }
+                TrustBadge { level: root.data.trust-level; text: root.data.trust-label; }
+                SourceBadge { text: root.data.source-label; level: 2; }
+                SourceBadge {
+                    visible: root.data.risk-label != "";
+                    text: root.data.risk-label;
+                    level: root.data.risk-level == 2 ? 4 : root.data.risk-level == 1 ? 3 : 0;
                 }
                 Rectangle { horizontal-stretch: 1; }
             }
+
+            HorizontalLayout {
+                spacing: 8px;
+                cross-axis-alignment: center;
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.data.meta;
+                    color: #9c92b4;
+                    font-size: 10px;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.data.classification != "" ? root.data.classification : root.data.products;
+                    color: #b7accb;
+                    font-size: 10px;
+                    overflow: elide;
+                }
+            }
+        }
+
+        if root.data.has-url : VerticalLayout {
+            spacing: 5px;
+            alignment: center;
+            MiniButton {
+                height: 28px;
+                text: root.data.action-label;
+                tone: 0;
+                picked => { root.download(); }
+            }
+            if root.data.can-install : MiniButton {
+                height: 28px;
+                text: root.lang == 0 ? "Install" : root.lang == 1 ? "Встановити" : "Установить";
+                tone: 7;
+                picked => { root.install(); }
+            }
+        }
+        if !root.data.has-url : Text {
+            width: 96px;
+            horizontal-alignment: center;
+            text: root.lang == 0 ? "Link is being prepared" : root.lang == 1 ? "Посилання готується" : "Ссылка готовится";
+            color: #8f84a8;
+            font-size: 10px;
+            wrap: word-wrap;
+        }
+    }
+}
+
+component DeviceRow inherits Rectangle {
+    in-out property <DeviceData> data;
+    in-out property <bool> selected: false;
+    callback picked();
+
+    property <color> tone: root.data.class-tone == 0 ? Palette.violet
+        : root.data.class-tone == 1 ? Palette.coral
+        : root.data.class-tone == 2 ? Palette.cyan
+        : root.data.class-tone == 3 ? Palette.amber
+        : root.data.class-tone == 4 ? Palette.mint
+        : Palette.blue;
+
+    height: 46px;
+    border-radius: 11px;
+    background: dr-ta.pressed
+        ? root.tone.with-alpha(0.2)
+        : root.selected
+            ? root.tone.with-alpha(0.14)
+            : dr-ta.has-hover ? #ffffff0b : #ffffff05;
+    border-width: 1px;
+    border-color: root.selected ? root.tone.with-alpha(0.55) : dr-ta.has-hover ? #ffffff20 : #ffffff0d;
+    animate background { duration: 120ms; easing: ease-out; }
+    animate border-color { duration: 120ms; easing: ease-out; }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 9px;
+        cross-axis-alignment: center;
+
+        Rectangle {
+            width: 28px;
+            height: 28px;
+            border-radius: 8px;
+            background: root.tone.with-alpha(root.selected ? 0.28 : 0.14);
+            Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 15px;
+                height: 15px;
+                kind: 2;
+                color: root.tone;
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.data.name;
+            color: root.selected ? #ffffff : #e9e2f5;
+            font-size: 12px;
+            font-weight: root.selected ? 700 : 600;
+            overflow: elide;
+        }
+
+        Rectangle {
+            width: 104px;
+            height: 20px;
+            border-radius: 6px;
+            background: root.tone.with-alpha(0.12);
+            border-width: 1px;
+            border-color: root.tone.with-alpha(0.3);
+            HorizontalLayout {
+                padding-left: 7px;
+                padding-right: 7px;
+                alignment: center;
+                cross-axis-alignment: center;
+                Text {
+                    text: root.data.class-label;
+                    color: root.tone;
+                    font-size: 9px;
+                    font-weight: 700;
+                    overflow: elide;
+                }
+            }
+        }
+
+        Text {
+            width: 128px;
+            text: root.data.manufacturer;
+            color: #9c92b4;
+            font-size: 10px;
+            overflow: elide;
+        }
+
+        if root.data.is-problem : Rectangle {
+            height: 20px;
+            border-radius: 6px;
+            background: #e8c07d1c;
+            border-width: 1px;
+            border-color: #e8c07d45;
+            HorizontalLayout {
+                padding-left: 6px;
+                padding-right: 6px;
+                alignment: center;
+                cross-axis-alignment: center;
+                Text { text: root.data.status-label; color: #f0d49a; font-size: 9px; font-weight: 700; }
+            }
+        }
+        if !root.data.is-problem && root.data.has-driver-version : Text {
+            width: 76px;
+            horizontal-alignment: right;
+            text: root.data.driver-version;
+            color: #7f7597;
+            font-size: 10px;
+            overflow: elide;
+        }
+        if !root.data.is-problem && !root.data.has-driver-version : Rectangle {
+            width: 76px;
+            height: 1px;
+            background: transparent;
+        }
+    }
+
+    dr-ta := TouchArea {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        mouse-cursor: pointer;
+        clicked => { root.picked(); }
+    }
+}
+
+component DeviceDetailPanel inherits Rectangle {
+    in-out property <int> lang: 0;
+    in-out property <bool> has-selection: false;
+    in-out property <string> name;
+    in-out property <string> class-label;
+    in-out property <int> class-tone: 5;
+    in-out property <string> manufacturer;
+    in-out property <string> status;
+    in-out property <bool> is-problem: false;
+    in-out property <string> version;
+    in-out property <bool> has-version: false;
+    in-out property <string> ids;
+    in-out property <string> hardware-id;
+    in-out property <bool> has-id: false;
+    callback search(string);
+    callback copy-id(string);
+
+    property <color> tone: root.class-tone == 0 ? Palette.violet
+        : root.class-tone == 1 ? Palette.coral
+        : root.class-tone == 2 ? Palette.cyan
+        : root.class-tone == 3 ? Palette.amber
+        : root.class-tone == 4 ? Palette.mint
+        : Palette.blue;
+
+    border-radius: 16px;
+    background: @linear-gradient(160deg, #17132699 0%, #0f0d1899 100%);
+    border-width: 1px;
+    border-color: #ffffff14;
+
+    if root.has-selection : VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+
+        HorizontalLayout {
+            spacing: 10px;
+            cross-axis-alignment: center;
+
+            Rectangle {
+                width: 44px;
+                height: 44px;
+                border-radius: 13px;
+                background: root.tone.with-alpha(0.18);
+                border-width: 1px;
+                border-color: root.tone.with-alpha(0.45);
+                Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 22px;
+                    height: 22px;
+                    kind: 2;
+                    color: root.tone;
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 4px;
+                Text {
+                    text: root.name;
+                    color: #f6f0ff;
+                    font-size: 13px;
+                    font-weight: 700;
+                    wrap: word-wrap;
+                    max-lines: 2;
+                    overflow: elide;
+                }
+                Rectangle {
+                    width: class-badge.preferred-width + 18px;
+                    height: 19px;
+                    border-radius: 6px;
+                    background: root.tone.with-alpha(0.14);
+                    border-width: 1px;
+                    border-color: root.tone.with-alpha(0.32);
+                    class-badge := Text {
+                        x: 8px;
+                        y: (parent.height - self.height) / 2;
+                        text: root.class-label;
+                        color: root.tone;
+                        font-size: 9px;
+                        font-weight: 700;
+                    }
+                }
+            }
+        }
+
+        Rectangle { height: 1px; background: #ffffff0f; }
+
+        VerticalLayout {
+            spacing: 9px;
+
+            HorizontalLayout {
+                spacing: 8px;
+                cross-axis-alignment: center;
+                Text { width: 96px; text: root.lang == 0 ? "Manufacturer" : root.lang == 1 ? "Виробник" : "Производитель"; color: #7f7597; font-size: 10px; }
+                Text { horizontal-stretch: 1; text: root.manufacturer; color: #e7dff5; font-size: 11px; font-weight: 600; overflow: elide; }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                cross-axis-alignment: center;
+                Text { width: 96px; text: root.lang == 0 ? "Status" : root.lang == 1 ? "Статус" : "Статус"; color: #7f7597; font-size: 10px; }
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.status;
+                    color: root.is-problem ? Palette.amber : Palette.mint;
+                    font-size: 11px;
+                    font-weight: 700;
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                cross-axis-alignment: center;
+                Text { width: 96px; text: root.lang == 0 ? "Driver" : root.lang == 1 ? "Драйвер" : "Драйвер"; color: #7f7597; font-size: 10px; }
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.has-version ? root.version : (root.lang == 0 ? "Not reported" : root.lang == 1 ? "Не визначено" : "Не определено");
+                    color: root.has-version ? #e7dff5 : #7f7597;
+                    font-size: 11px;
+                    font-weight: 600;
+                    overflow: elide;
+                }
+            }
+        }
+
+        Rectangle { height: 1px; background: #ffffff0f; }
+
+        VerticalLayout {
+            spacing: 5px;
             Text {
-                text: root.data.class-label + " · " + root.data.manufacturer;
-                color: #9c92b4;
-                font-size: 10px;
-                overflow: elide;
+                text: root.lang == 0 ? "HARDWARE IDS" : root.lang == 1 ? "ІДЕНТИФІКАТОРИ" : "ИДЕНТИФИКАТОРЫ";
+                color: root.tone;
+                font-size: 9px;
+                font-weight: 700;
+                letter-spacing: 1.4px;
             }
             Text {
-                text: root.data.hardware-id;
-                color: #b9a9d6;
+                text: root.has-id ? root.ids : (root.lang == 0 ? "No hardware ID reported" : root.lang == 1 ? "ID обладнання не визначено" : "ID оборудования не определен");
+                color: root.has-id ? #c9b8e8 : #7f7597;
                 font-size: 10px;
+                font-family: "monospace";
+                wrap: word-wrap;
+                max-lines: 5;
                 overflow: elide;
             }
         }
 
-        if root.data.has-id : MiniButton {
-            text: root.lang == 0 ? "Find driver" : root.lang == 1 ? "Знайти драйвер" : "Найти драйвер";
-            tone: 4;
-            picked => { root.search(); }
+        Rectangle { vertical-stretch: 1; }
+
+        if root.has-id : VerticalLayout {
+            spacing: 8px;
+            ActionButton {
+                primary: true;
+                height: 36px;
+                text: root.lang == 0 ? "Find driver for this device" : root.lang == 1 ? "Знайти драйвер для пристрою" : "Найти драйвер для устройства";
+                picked => { root.search(root.hardware-id); }
+            }
+            MiniButton {
+                height: 30px;
+                text: root.lang == 0 ? "Copy hardware ID" : root.lang == 1 ? "Копіювати ID" : "Копировать ID";
+                tone: 0;
+                picked => { root.copy-id(root.ids); }
+            }
+        }
+        if !root.has-id : Text {
+            horizontal-alignment: center;
+            text: root.lang == 0 ? "This device has no usable hardware ID for a driver search." : root.lang == 1 ? "Цей пристрій не має придатного ID для пошуку драйвера." : "У этого устройства нет подходящего ID для поиска драйвера.";
+            color: #8f84a8;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+    }
+
+    if !root.has-selection : VerticalLayout {
+        alignment: center;
+        cross-axis-alignment: center;
+        padding: 20px;
+        spacing: 10px;
+        Rectangle {
+            width: 48px;
+            height: 48px;
+            border-radius: 14px;
+            background: #ffffff08;
+            Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 22px;
+                height: 22px;
+                kind: 2;
+                color: #7f7597;
+            }
+        }
+        Text {
+            horizontal-alignment: center;
+            text: root.lang == 0 ? "Select a device" : root.lang == 1 ? "Виберіть пристрій" : "Выберите устройство";
+            color: #b7accb;
+            font-size: 12px;
+            font-weight: 600;
+        }
+        Text {
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            text: root.lang == 0 ? "Details and actions appear here." : root.lang == 1 ? "Тут з'являться деталі та дії." : "Здесь появятся детали и действия.";
+            color: #7f7597;
+            font-size: 10px;
         }
     }
 }
@@ -3826,6 +4299,19 @@ component DriversView inherits Rectangle {
     in-out property <[DeviceData]> unknown;
     in-out property <int> unknown-count: 0;
     in-out property <int> device-count: 0;
+    in-out property <[SourceChipData]> class-chips;
+    in-out property <bool> has-selection: false;
+    in-out property <string> detail-name;
+    in-out property <string> detail-class;
+    in-out property <int> detail-class-tone: 5;
+    in-out property <string> detail-manufacturer;
+    in-out property <string> detail-status;
+    in-out property <bool> detail-problem: false;
+    in-out property <string> detail-version;
+    in-out property <bool> detail-has-version: false;
+    in-out property <string> detail-ids;
+    in-out property <string> detail-hardware-id;
+    in-out property <bool> detail-has-id: false;
     in-out property <bool> searching: false;
     in-out property <string> error;
     in-out property <string> searched-id;
@@ -3841,6 +4327,9 @@ component DriversView inherits Rectangle {
     callback device-search-driver(string);
     callback driver-download(int);
     callback driver-install(int);
+    callback device-picked(int);
+    callback class-picked(string);
+    callback copy-id(string);
 
     property <bool> pulse: false;
     Timer {
@@ -3862,6 +4351,10 @@ component DriversView inherits Rectangle {
                 title: root.lang == 0 ? "Driver Centre" : root.lang == 1 ? "Центр драйверів" : "Центр драйверов";
                 subtitle: root.subtitle;
             }
+            ActionButton {
+                text: root.lang == 0 ? "Refresh devices" : root.lang == 1 ? "Оновити пристрої" : "Обновить устройства";
+                picked => { root.devices-refresh(); }
+            }
         }
 
         Rectangle { height: 12px; }
@@ -3873,16 +4366,19 @@ component DriversView inherits Rectangle {
             Pill {
                 text: root.lang == 0 ? "Hardware ID" : root.lang == 1 ? "Hardware ID" : "Hardware ID";
                 active: root.tab == 0;
+                accent: Palette.violet;
                 picked => { root.tab-picked(0); }
             }
             Pill {
-                text: (root.lang == 0 ? "Unknown" : root.lang == 1 ? "Нерозпізнані" : "Нераспознанные") + " (" + root.unknown-count + ")";
+                text: (root.lang == 0 ? "Needs attention" : root.lang == 1 ? "Потребують уваги" : "Требуют внимания") + " (" + root.unknown-count + ")";
                 active: root.tab == 1;
+                accent: Palette.amber;
                 picked => { root.tab-picked(1); }
             }
             Pill {
                 text: (root.lang == 0 ? "All devices" : root.lang == 1 ? "Усі пристрої" : "Все устройства") + " (" + root.device-count + ")";
                 active: root.tab == 2;
+                accent: Palette.cyan;
                 picked => { root.tab-picked(2); }
             }
             Rectangle { horizontal-stretch: 1; }
@@ -3894,259 +4390,98 @@ component DriversView inherits Rectangle {
             vertical-stretch: 1;
             clip: true;
 
-            dv-flick := Flickable {
+            // ── Manual hardware ID + driver results ─────────────────────
+            if root.tab == 0 : Flickable {
                 x: 0;
                 y: 0;
                 width: parent.width;
                 height: parent.height;
 
                 VerticalLayout {
-                    width: dv-flick.width;
+                    width: parent.width;
                     spacing: 10px;
                     padding-bottom: 12px;
 
-                    // ── Manual hardware ID ─────────────────────────────
-                    if root.tab == 0 : VerticalLayout {
-                        spacing: 10px;
-
-                        Rectangle {
-                            height: 54px;
-                            border-radius: 16px;
-                            background: #ffffff0a;
-                            border-width: 1px;
-                            border-color: dv-input.has-focus ? #c4a7e7aa : #ffffff1f;
-                            animate border-color { duration: 150ms; easing: ease-out; }
-
-                            HorizontalLayout {
-                                padding-left: 16px;
-                                padding-right: 8px;
-                                spacing: 10px;
-                                cross-axis-alignment: center;
-
-                                Icon { kind: 2; color: #b9a9d6; width: 18px; height: 18px; }
-
-                                Rectangle {
-                                    horizontal-stretch: 1;
-                                    height: 100%;
-
-                                    Text {
-                                        visible: dv-input.text == "";
-                                        x: 0;
-                                        width: parent.width;
-                                        y: (parent.height - self.height) / 2;
-                                        text: root.placeholder;
-                                        color: #8f84a8;
-                                        font-size: 13px;
-                                        overflow: elide;
-                                    }
-                                    dv-input := TextInput {
-                                        x: 0;
-                                        width: 100%;
-                                        y: (parent.height - self.height) / 2;
-                                        height: 26px;
-                                        color: #f2ecfb;
-                                        font-size: 13px;
-                                        single-line: true;
-                                        accessible-label: root.placeholder;
-                                        text <=> root.query;
-                                        edited => { root.query-changed(dv-input.text); }
-                                        accepted => { root.search(dv-input.text); }
-                                    }
-                                }
-
-                                MiniButton {
-                                    height: 38px;
-                                    text: root.searching
-                                        ? (root.lang == 0 ? "Searching…" : root.lang == 1 ? "Пошук…" : "Поиск…")
-                                        : (root.lang == 0 ? "Find driver" : root.lang == 1 ? "Знайти драйвер" : "Найти драйвер");
-                                    tone: 7;
-                                    picked => { root.search(root.query); }
-                                }
-                            }
-                        }
-
-                        if root.examples.length > 0 : HorizontalLayout {
-                            height: 26px;
-                            spacing: 7px;
-                            cross-axis-alignment: center;
-
-                            Text {
-                                text: root.lang == 0 ? "Examples:" : root.lang == 1 ? "Приклади:" : "Примеры:";
-                                color: #8f84a8;
-                                font-size: 10px;
-                                font-weight: 600;
-                            }
-                            for ex in root.examples : ExampleChip {
-                                text: ex;
-                                picked => { root.example-picked(ex); }
-                            }
-                            Rectangle { horizontal-stretch: 1; }
-                        }
-                    }
-
-                    // ── Unknown / problem devices ──────────────────────
-                    if root.tab == 1 : VerticalLayout {
-                        spacing: 10px;
+                    Rectangle {
+                        height: 54px;
+                        border-radius: 16px;
+                        background: #ffffff0a;
+                        border-width: 1px;
+                        border-color: dv-input.has-focus ? Palette.violet.with-alpha(0.75) : #ffffff1f;
+                        animate border-color { duration: 150ms; easing: ease-out; }
 
                         HorizontalLayout {
-                            height: 30px;
+                            padding-left: 16px;
+                            padding-right: 8px;
                             spacing: 10px;
                             cross-axis-alignment: center;
 
-                            Text {
+                            Icon { kind: 2; color: Palette.violet; width: 18px; height: 18px; }
+
+                            Rectangle {
                                 horizontal-stretch: 1;
-                                text: root.lang == 0
-                                    ? "Devices with a missing or broken driver"
-                                    : root.lang == 1
-                                        ? "Пристрої без драйвера або з помилкою драйвера"
-                                        : "Устройства без драйвера или с ошибкой драйвера";
-                                color: #9c92b4;
-                                font-size: 11px;
-                                overflow: elide;
-                            }
-                            MiniButton {
-                                height: 28px;
-                                text: root.lang == 0 ? "Refresh" : root.lang == 1 ? "Оновити" : "Обновить";
-                                tone: 0;
-                                picked => { root.devices-refresh(); }
-                            }
-                        }
+                                height: 100%;
 
-                        if root.unknown.length == 0 : Rectangle {
-                            height: 180px;
-                            border-radius: 20px;
-                            background: #ffffff05;
-                            border-width: 1px;
-                            border-color: #ffffff0d;
-
-                            VerticalLayout {
-                                alignment: center;
-                                cross-axis-alignment: center;
-                                padding: 20px;
-                                spacing: 8px;
-
-                                Rectangle {
-                                    width: 54px;
-                                    height: 54px;
-                                    border-radius: 16px;
-                                    background: #a8d8a018;
-                                    border-width: 1px;
-                                    border-color: #a8d8a03d;
-                                    Icon {
-                                        x: (parent.width - self.width) / 2;
-                                        y: (parent.height - self.height) / 2;
-                                        width: 26px;
-                                        height: 26px;
-                                        kind: 10;
-                                        color: #a8d8a0;
-                                    }
-                                }
                                 Text {
-                                    horizontal-alignment: center;
-                                    text: root.lang == 0 ? "No unknown devices" : root.lang == 1 ? "Нерозпізнаних пристроїв не знайдено" : "Нераспознанных устройств не найдено";
+                                    visible: dv-input.text == "";
+                                    x: 0;
+                                    width: parent.width;
+                                    y: (parent.height - self.height) / 2;
+                                    text: root.placeholder;
+                                    color: #8f84a8;
+                                    font-size: 13px;
+                                    overflow: elide;
+                                }
+                                dv-input := TextInput {
+                                    x: 0;
+                                    width: 100%;
+                                    y: (parent.height - self.height) / 2;
+                                    height: 26px;
                                     color: #f2ecfb;
-                                    font-size: 17px;
-                                    font-weight: 700;
-                                }
-                                Text {
-                                    horizontal-alignment: center;
-                                    text: root.lang == 0
-                                        ? "Every detected component already has a working driver."
-                                        : root.lang == 1
-                                            ? "Усі виявлені компоненти вже мають робочий драйвер."
-                                            : "Все обнаруженные компоненты уже имеют рабочий драйвер.";
-                                    color: #9c92b4;
-                                    font-size: 12px;
+                                    font-size: 13px;
+                                    single-line: true;
+                                    accessible-label: root.placeholder;
+                                    text <=> root.query;
+                                    edited => { root.query-changed(dv-input.text); }
+                                    accepted => { root.search(dv-input.text); }
                                 }
                             }
-                        }
 
-                        if root.unknown.length > 0 : VerticalLayout {
-                            spacing: 8px;
-                            for dev in root.unknown : DeviceCard {
-                                lang: root.lang;
-                                data: dev;
-                                search => { root.device-search-driver(dev.hardware-id); }
-                            }
-                        }
-                    }
-
-                    // ── All system devices ─────────────────────────────
-                    if root.tab == 2 : VerticalLayout {
-                        spacing: 10px;
-
-                        HorizontalLayout {
-                            spacing: 8px;
-                            cross-axis-alignment: center;
-
-                            FieldInput {
-                                horizontal-stretch: 1;
-                                icon-kind: 0;
-                                text: root.device-filter;
-                                placeholder: root.lang == 0
-                                    ? "Filter devices by name or class (Display, Realtek, USB…)"
-                                    : root.lang == 1
-                                        ? "Фільтр пристроїв за назвою чи класом (Display, Realtek, USB…)"
-                                        : "Фильтр устройств по имени или классу (Display, Realtek, USB…)";
-                                edited(t) => { root.device-filter-changed(t); }
-                            }
                             MiniButton {
                                 height: 38px;
-                                text: root.lang == 0 ? "Refresh" : root.lang == 1 ? "Оновити" : "Обновить";
-                                tone: 0;
-                                picked => { root.devices-refresh(); }
-                            }
-                        }
-
-                        if root.devices-loading && root.device-count == 0 : Rectangle {
-                            height: 84px;
-                            border-radius: 16px;
-                            background: #ffffff05;
-                            border-width: 1px;
-                            border-color: #ffffff0c;
-                            Text {
-                                horizontal-alignment: center;
-                                y: (parent.height - self.height) / 2;
-                                width: parent.width;
-                                text: root.lang == 0 ? "Scanning devices…" : root.lang == 1 ? "Сканування пристроїв…" : "Сканирование устройств…";
-                                color: #9c92b4;
-                                font-size: 12px;
-                            }
-                        }
-
-                        if root.devices.length == 0 && !(root.devices-loading && root.device-count == 0) : Rectangle {
-                            height: 84px;
-                            border-radius: 16px;
-                            background: #ffffff05;
-                            border-width: 1px;
-                            border-color: #ffffff0c;
-                            Text {
-                                horizontal-alignment: center;
-                                y: (parent.height - self.height) / 2;
-                                width: parent.width;
-                                text: root.lang == 0 ? "No devices match the filter" : root.lang == 1 ? "Жоден пристрій не відповідає фільтру" : "Ни одно устройство не подходит под фильтр";
-                                color: #8f84a8;
-                                font-size: 12px;
-                            }
-                        }
-
-                        if root.devices.length > 0 : VerticalLayout {
-                            spacing: 8px;
-                            for dev in root.devices : DeviceCard {
-                                lang: root.lang;
-                                data: dev;
-                                search => { root.device-search-driver(dev.hardware-id); }
+                                text: root.searching
+                                    ? (root.lang == 0 ? "Searching…" : root.lang == 1 ? "Пошук…" : "Поиск…")
+                                    : (root.lang == 0 ? "Find driver" : root.lang == 1 ? "Знайти драйвер" : "Найти драйвер");
+                                tone: 7;
+                                picked => { root.search(root.query); }
                             }
                         }
                     }
 
-                    // ── Driver results ─────────────────────────────────
+                    if root.examples.length > 0 : HorizontalLayout {
+                        height: 26px;
+                        spacing: 7px;
+                        cross-axis-alignment: center;
+
+                        Text {
+                            text: root.lang == 0 ? "Examples:" : root.lang == 1 ? "Приклади:" : "Примеры:";
+                            color: #8f84a8;
+                            font-size: 10px;
+                            font-weight: 600;
+                        }
+                        for ex in root.examples : ExampleChip {
+                            text: ex;
+                            picked => { root.example-picked(ex); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+
                     if root.searching : Rectangle {
                         height: 84px;
-                        border-radius: 18px;
-                        background: #ffffff05;
+                        border-radius: 16px;
+                        background: Palette.violet.with-alpha(0.06);
                         border-width: 1px;
-                        border-color: #ffffff0d;
+                        border-color: Palette.violet.with-alpha(0.2);
 
                         HorizontalLayout {
                             alignment: center;
@@ -4157,7 +4492,7 @@ component DriversView inherits Rectangle {
                                 width: 30px;
                                 height: 30px;
                                 border-radius: 10px;
-                                background: #c4a7e720;
+                                background: Palette.violet.with-alpha(0.2);
                                 opacity: root.pulse ? 0.45 : 1;
                                 animate opacity { duration: 600ms; easing: ease-in-out; }
                             }
@@ -4179,10 +4514,11 @@ component DriversView inherits Rectangle {
                         spacing: 8px;
 
                         HorizontalLayout {
-                            height: 20px;
+                            height: 22px;
                             spacing: 8px;
                             cross-axis-alignment: center;
 
+                            Rectangle { width: 3px; height: 14px; border-radius: 2px; background: Palette.violet; }
                             Text {
                                 text: root.results-label;
                                 color: #b7accb;
@@ -4194,8 +4530,9 @@ component DriversView inherits Rectangle {
                             Text {
                                 visible: root.searched-id != "";
                                 text: root.searched-id;
-                                color: #b9a9d6;
+                                color: Palette.violet;
                                 font-size: 10px;
+                                font-family: "monospace";
                                 overflow: elide;
                             }
                         }
@@ -4209,6 +4546,207 @@ component DriversView inherits Rectangle {
                     }
                 }
             }
+
+            // ── Device tabs: compact list + detail panel ────────────────
+            if root.tab != 0 : VerticalLayout {
+                spacing: 10px;
+
+                if root.tab == 1 : HorizontalLayout {
+                    height: 26px;
+                    spacing: 10px;
+                    cross-axis-alignment: center;
+
+                    Rectangle { width: 3px; height: 14px; border-radius: 2px; background: Palette.amber; }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.lang == 0
+                            ? "Devices with a missing or broken driver — select one to see details and find a driver"
+                            : root.lang == 1
+                                ? "Пристрої без драйвера або з помилкою драйвера — виберіть пристрій, щоб побачити деталі й знайти драйвер"
+                                : "Устройства без драйвера или с ошибкой драйвера — выберите устройство, чтобы увидеть детали и найти драйвер";
+                        color: #9c92b4;
+                        font-size: 11px;
+                        overflow: elide;
+                    }
+                }
+
+                if root.tab == 2 : VerticalLayout {
+                    spacing: 8px;
+
+                    FieldInput {
+                        icon-kind: 0;
+                        text: root.device-filter;
+                        placeholder: root.lang == 0
+                            ? "Filter devices by name, class, manufacturer or ID…"
+                            : root.lang == 1
+                                ? "Фільтр пристроїв за назвою, класом, виробником чи ID…"
+                                : "Фильтр устройств по имени, классу, производителю или ID…";
+                        edited(t) => { root.device-filter-changed(t); }
+                    }
+
+                    HorizontalLayout {
+                        height: 32px;
+                        spacing: 6px;
+
+                        for chip in root.class-chips : Pill {
+                            height: 30px;
+                            text: chip.label + " (" + chip.count + ")";
+                            active: chip.active;
+                            accent: chip.key == "display" ? Palette.violet
+                                : chip.key == "audio" ? Palette.coral
+                                : chip.key == "network" ? Palette.cyan
+                                : chip.key == "storage" ? Palette.amber
+                                : chip.key == "input" ? Palette.mint
+                                : chip.key == "other" ? Palette.blue
+                                : Palette.violet;
+                            picked => { root.class-picked(chip.key); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                }
+
+                HorizontalLayout {
+                    vertical-stretch: 1;
+                    spacing: 12px;
+
+                    // Device list (left, stretches)
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        clip: true;
+
+                        if root.tab == 1 && root.unknown.length == 0 : Rectangle {
+                            height: 180px;
+                            border-radius: 18px;
+                            background: #ffffff05;
+                            border-width: 1px;
+                            border-color: #ffffff0d;
+
+                            VerticalLayout {
+                                alignment: center;
+                                cross-axis-alignment: center;
+                                padding: 20px;
+                                spacing: 8px;
+
+                                Rectangle {
+                                    width: 54px;
+                                    height: 54px;
+                                    border-radius: 16px;
+                                    background: Palette.mint.with-alpha(0.14);
+                                    border-width: 1px;
+                                    border-color: Palette.mint.with-alpha(0.35);
+                                    Icon {
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        width: 26px;
+                                        height: 26px;
+                                        kind: 10;
+                                        color: Palette.mint;
+                                    }
+                                }
+                                Text {
+                                    horizontal-alignment: center;
+                                    text: root.lang == 0 ? "No devices need attention" : root.lang == 1 ? "Усі драйвери в порядку" : "Все драйверы в порядке";
+                                    color: #f2ecfb;
+                                    font-size: 17px;
+                                    font-weight: 700;
+                                }
+                                Text {
+                                    horizontal-alignment: center;
+                                    text: root.lang == 0
+                                        ? "Every detected component already has a working driver."
+                                        : root.lang == 1
+                                            ? "Усі виявлені компоненти вже мають робочий драйвер."
+                                            : "Все обнаруженные компоненты уже имеют рабочий драйвер.";
+                                    color: #9c92b4;
+                                    font-size: 12px;
+                                }
+                            }
+                        }
+
+                        if root.tab == 2 && root.devices-loading && root.device-count == 0 : Rectangle {
+                            height: 84px;
+                            border-radius: 16px;
+                            background: #ffffff05;
+                            border-width: 1px;
+                            border-color: #ffffff0c;
+                            Text {
+                                horizontal-alignment: center;
+                                y: (parent.height - self.height) / 2;
+                                width: parent.width;
+                                text: root.lang == 0 ? "Scanning devices…" : root.lang == 1 ? "Сканування пристроїв…" : "Сканирование устройств…";
+                                color: #9c92b4;
+                                font-size: 12px;
+                            }
+                        }
+
+                        if root.tab == 2 && root.devices.length == 0 && !(root.devices-loading && root.device-count == 0) : Rectangle {
+                            height: 84px;
+                            border-radius: 16px;
+                            background: #ffffff05;
+                            border-width: 1px;
+                            border-color: #ffffff0c;
+                            Text {
+                                horizontal-alignment: center;
+                                y: (parent.height - self.height) / 2;
+                                width: parent.width;
+                                text: root.lang == 0 ? "No devices match the filter" : root.lang == 1 ? "Жоден пристрій не відповідає фільтру" : "Ни одно устройство не подходит под фильтр";
+                                color: #8f84a8;
+                                font-size: 12px;
+                            }
+                        }
+
+                        if (root.tab == 1 && root.unknown.length > 0) || (root.tab == 2 && root.devices.length > 0) : Flickable {
+                            x: 0;
+                            y: 0;
+                            width: parent.width;
+                            height: parent.height;
+
+                            VerticalLayout {
+                                width: parent.width;
+                                spacing: 5px;
+                                padding-bottom: 8px;
+
+                                if root.tab == 1 : VerticalLayout {
+                                    spacing: 5px;
+                                    for dev in root.unknown : DeviceRow {
+                                        data: dev;
+                                        selected: root.has-selection && root.detail-hardware-id == dev.hardware-id && root.detail-name == dev.name;
+                                        picked => { root.device-picked(dev.index); }
+                                    }
+                                }
+                                if root.tab == 2 : VerticalLayout {
+                                    spacing: 5px;
+                                    for dev in root.devices : DeviceRow {
+                                        data: dev;
+                                        selected: root.has-selection && root.detail-hardware-id == dev.hardware-id && root.detail-name == dev.name;
+                                        picked => { root.device-picked(dev.index); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Detail panel (right, fixed width)
+                    DeviceDetailPanel {
+                        width: 300px;
+                        lang: root.lang;
+                        has-selection: root.has-selection;
+                        name: root.detail-name;
+                        class-label: root.detail-class;
+                        class-tone: root.detail-class-tone;
+                        manufacturer: root.detail-manufacturer;
+                        status: root.detail-status;
+                        is-problem: root.detail-problem;
+                        version: root.detail-version;
+                        has-version: root.detail-has-version;
+                        ids: root.detail-ids;
+                        hardware-id: root.detail-hardware-id;
+                        has-id: root.detail-has-id;
+                        search(id) => { root.device-search-driver(id); }
+                        copy-id(text) => { root.copy-id(text); }
+                    }
+                }
+            }
         }
     }
 }
@@ -4218,89 +4756,145 @@ component UpdateCard inherits Rectangle {
     in-out property <int> lang: 0;
     in-out property <UpdateData> data;
     callback copy();
+    callback install();
 
-    height: 96px;
-    border-radius: 16px;
-    background: #ffffff06;
+    property <color> tone: root.data.source-level == 0 ? Palette.mint
+        : root.data.source-level == 1 ? Palette.violet
+        : root.data.source-level == 2 ? Palette.cyan
+        : root.data.source-level == 3 ? Palette.amber
+        : root.data.source-level == 4 ? Palette.coral
+        : Palette.blue;
+
+    height: 76px;
+    border-radius: 14px;
+    background: uc-ta.has-hover ? root.tone.with-alpha(0.07) : #ffffff05;
     border-width: 1px;
-    border-color: #ffffff0f;
+    border-color: uc-ta.has-hover ? root.tone.with-alpha(0.35) : #ffffff0e;
+    animate background { duration: 140ms; easing: ease-out; }
+    animate border-color { duration: 140ms; easing: ease-out; }
 
-    VerticalLayout {
-        padding-left: 16px;
-        padding-right: 14px;
-        padding-top: 11px;
-        padding-bottom: 10px;
-        spacing: 6px;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 12px;
+        spacing: 11px;
+        cross-axis-alignment: center;
 
-        HorizontalLayout {
-            spacing: 8px;
-            cross-axis-alignment: center;
-
-            Text {
-                horizontal-stretch: 1;
-                text: root.data.name;
-                color: #f2ecfb;
-                font-size: 13px;
-                font-weight: 700;
-                overflow: elide;
-            }
-            SourceBadge { text: root.data.source; level: root.data.source-level; }
-            Text {
-                text: root.data.available-version;
-                color: #a8d8a0;
-                font-size: 12px;
-                font-weight: 700;
+        Rectangle {
+            width: 34px;
+            height: 34px;
+            border-radius: 10px;
+            background: root.tone.with-alpha(0.16);
+            border-width: 1px;
+            border-color: root.tone.with-alpha(0.38);
+            Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 17px;
+                height: 17px;
+                kind: 3;
+                color: root.tone;
             }
         }
 
-        HorizontalLayout {
-            spacing: 8px;
-            cross-axis-alignment: center;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 4px;
 
-            Text { text: root.data.current-version; color: #9c92b4; font-size: 11px; }
-            Text { text: "→"; color: #8f84a8; font-size: 11px; }
-            Text {
-                horizontal-stretch: 1;
-                text: root.data.id;
-                color: #7f7597;
-                font-size: 10px;
-                overflow: elide;
-            }
-        }
+            HorizontalLayout {
+                spacing: 7px;
+                cross-axis-alignment: center;
 
-        if root.data.command != "" : HorizontalLayout {
-            spacing: 8px;
-            cross-axis-alignment: center;
-
-            Rectangle {
-                horizontal-stretch: 1;
-                height: 26px;
-                border-radius: 8px;
-                background: #0a0810cc;
-                border-width: 1px;
-                border-color: #ffffff10;
-
-                HorizontalLayout {
-                    padding-left: 9px;
-                    padding-right: 9px;
-                    cross-axis-alignment: center;
-                    Text {
-                        horizontal-stretch: 1;
-                        text: root.data.command;
-                        color: #c9b8e8;
-                        font-size: 10px;
-                        font-family: "monospace";
-                        overflow: elide;
+                Text {
+                    text: root.data.name;
+                    color: #f6f0ff;
+                    font-size: 13px;
+                    font-weight: 700;
+                    overflow: elide;
+                }
+                SourceBadge { text: root.data.source; level: root.data.source-level; }
+                Rectangle {
+                    visible: root.data.needs-root;
+                    height: 19px;
+                    border-radius: 6px;
+                    background: Palette.amber.with-alpha(0.12);
+                    border-width: 1px;
+                    border-color: Palette.amber.with-alpha(0.34);
+                    HorizontalLayout {
+                        padding-left: 6px;
+                        padding-right: 6px;
+                        alignment: center;
+                        cross-axis-alignment: center;
+                        Text {
+                            text: root.lang == 0 ? "ADMIN" : root.lang == 1 ? "АДМІН" : "АДМИН";
+                            color: Palette.amber;
+                            font-size: 9px;
+                            font-weight: 700;
+                            letter-spacing: 0.4px;
+                        }
                     }
                 }
+                Rectangle { horizontal-stretch: 1; }
+                Text { text: root.data.current-version; color: #8f84a8; font-size: 11px; }
+                Text { text: "→"; color: root.tone; font-size: 11px; font-weight: 700; }
+                Text {
+                    text: root.data.available-version;
+                    color: Palette.mint;
+                    font-size: 12px;
+                    font-weight: 700;
+                }
             }
-            MiniButton {
-                height: 26px;
-                text: root.lang == 0 ? "Copy" : root.lang == 1 ? "Копіювати" : "Копировать";
-                tone: 0;
-                picked => { root.copy(); }
+
+            HorizontalLayout {
+                spacing: 8px;
+                cross-axis-alignment: center;
+
+                Text {
+                    visible: root.data.has-command;
+                    horizontal-stretch: 1;
+                    text: root.data.command;
+                    color: #9c8fbb;
+                    font-size: 10px;
+                    font-family: "monospace";
+                    overflow: elide;
+                }
+                Text {
+                    visible: !root.data.has-command;
+                    horizontal-stretch: 1;
+                    text: root.data.id;
+                    color: #7f7597;
+                    font-size: 10px;
+                    overflow: elide;
+                }
             }
         }
+
+        if root.data.has-command : MiniButton {
+            height: 30px;
+            text: root.lang == 0 ? "Update" : root.lang == 1 ? "Оновити" : "Обновить";
+            tone: 7;
+            picked => { root.install(); }
+        }
+        if root.data.has-command : MiniButton {
+            height: 30px;
+            text: root.lang == 0 ? "Copy" : root.lang == 1 ? "Копія" : "Копия";
+            tone: 0;
+            picked => { root.copy(); }
+        }
+        if !root.data.has-command : Text {
+            width: 120px;
+            horizontal-alignment: center;
+            text: root.lang == 0 ? "Update manually" : root.lang == 1 ? "Оновити вручну" : "Обновить вручную";
+            color: #7f7597;
+            font-size: 10px;
+            wrap: word-wrap;
+        }
+    }
+
+    uc-ta := TouchArea {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
     }
 }
 
@@ -4321,6 +4915,8 @@ component UpdatesView inherits Rectangle {
     callback refresh();
     callback filter-changed(string);
     callback copy-command(string);
+    callback install-one(string, string);
+    callback install-all();
 
     property <bool> pulse: false;
     Timer {
@@ -4334,7 +4930,7 @@ component UpdatesView inherits Rectangle {
         spacing: 0;
 
         HorizontalLayout {
-            spacing: 12px;
+            spacing: 10px;
             cross-axis-alignment: center;
 
             ViewHeader {
@@ -4345,6 +4941,12 @@ component UpdatesView inherits Rectangle {
                     : root.lang == 1
                         ? "Оновлення встановлених програм і системних пакетів"
                         : "Обновления установленных программ и системных пакетов";
+            }
+            if root.has-visible : MiniButton {
+                height: 40px;
+                text: root.lang == 0 ? "Update all" : root.lang == 1 ? "Оновити все" : "Обновить всё";
+                tone: 2;
+                picked => { root.install-all(); }
             }
             ActionButton {
                 primary: true;
@@ -4382,9 +4984,9 @@ component UpdatesView inherits Rectangle {
                     width: 62px;
                     height: 62px;
                     border-radius: 20px;
-                    background: #c4a7e71c;
+                    background: Palette.coral.with-alpha(0.14);
                     border-width: 1px;
-                    border-color: #c4a7e740;
+                    border-color: Palette.coral.with-alpha(0.35);
                     opacity: root.pulse ? 0.5 : 1;
                     animate opacity { duration: 600ms; easing: ease-in-out; }
                     Icon {
@@ -4393,7 +4995,7 @@ component UpdatesView inherits Rectangle {
                         width: 28px;
                         height: 28px;
                         kind: 3;
-                        color: #d9c9f2;
+                        color: Palette.coral;
                     }
                 }
                 Text {
@@ -4415,7 +5017,7 @@ component UpdatesView inherits Rectangle {
                     horizontal-stretch: 1;
                     label: root.lang == 0 ? "INSTALLED" : root.lang == 1 ? "ВСТАНОВЛЕНО" : "УСТАНОВЛЕНО";
                     value: root.installed-count;
-                    tone: 0;
+                    tone: 3;
                 }
                 StatCard {
                     horizontal-stretch: 1;
@@ -4428,7 +5030,7 @@ component UpdatesView inherits Rectangle {
                     label: root.lang == 0 ? "SOURCES" : root.lang == 1 ? "ДЖЕРЕЛА" : "ИСТОЧНИКИ";
                     value: root.sources-label == "" ? "—" : root.sources-label;
                     value-size: 12;
-                    tone: 3;
+                    tone: 1;
                 }
             }
 
@@ -4455,16 +5057,16 @@ component UpdatesView inherits Rectangle {
                         width: 70px;
                         height: 70px;
                         border-radius: 22px;
-                        background: #a8d8a01a;
+                        background: Palette.mint.with-alpha(0.14);
                         border-width: 1px;
-                        border-color: #a8d8a040;
+                        border-color: Palette.mint.with-alpha(0.38);
                         Icon {
                             x: (parent.width - self.width) / 2;
                             y: (parent.height - self.height) / 2;
                             width: 32px;
                             height: 32px;
                             kind: 10;
-                            color: #a8d8a0;
+                            color: Palette.mint;
                         }
                     }
                     Text {
@@ -4498,6 +5100,7 @@ component UpdatesView inherits Rectangle {
                     spacing: 10px;
                     cross-axis-alignment: center;
 
+                    Rectangle { width: 3px; height: 16px; border-radius: 2px; background: Palette.coral; }
                     Text {
                         horizontal-stretch: 1;
                         text: root.found-label;
@@ -4542,13 +5145,14 @@ component UpdatesView inherits Rectangle {
 
                         VerticalLayout {
                             width: up-flick.width;
-                            spacing: 8px;
+                            spacing: 7px;
                             padding-bottom: 8px;
 
                             for item in root.updates : UpdateCard {
                                 lang: root.lang;
                                 data: item;
                                 copy => { root.copy-command(item.command); }
+                                install => { root.install-one(item.name, item.command); }
                             }
                         }
                     }
@@ -4558,58 +5162,575 @@ component UpdatesView inherits Rectangle {
     }
 }
 
+// ── In-app package update run (ADR-016) ───────────────────────────────────
+component UpdatesInstallDialog inherits Rectangle {
+    in-out property <bool> shown: false;
+    in-out property <int> lang: 0;
+    in-out property <string> title;
+    in-out property <bool> running: false;
+    in-out property <int> done: 0;
+    in-out property <int> total: 0;
+    in-out property <float> progress: 0.0;
+    in-out property <string> progress-label;
+    in-out property <string> current;
+    in-out property <string> log;
+    in-out property <string> error;
+    in-out property <bool> finished: false;
+    in-out property <bool> success: false;
+    in-out property <bool> needs-password: false;
+    callback confirm(string);
+    callback closed();
+
+    property <string> password;
+    property <bool> show-details: false;
+
+    changed shown => {
+        root.password = "";
+        root.show-details = false;
+    }
+
+    x: 0;
+    y: 0;
+    width: 100%;
+    height: 100%;
+    background: #07050cdb;
+    opacity: root.shown ? 1 : 0;
+    animate opacity { duration: 180ms; easing: ease-out; }
+
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        clicked => { if (!root.running) { root.closed(); } }
+    }
+
+    Rectangle {
+        width: 620px;
+        height: 500px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 + (root.shown ? 0px : 16px);
+        border-radius: 24px;
+        background: @linear-gradient(160deg, #221a36fa 0%, #161221fa 60%, #14111dfa 100%);
+        border-width: 1px;
+        border-color: #ffffff24;
+        drop-shadow-blur: 44px;
+        drop-shadow-color: #000000b0;
+        animate y { duration: 220ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+
+        TouchArea {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+        }
+
+        VerticalLayout {
+            padding-left: 22px;
+            padding-right: 22px;
+            padding-top: 20px;
+            padding-bottom: 18px;
+            spacing: 12px;
+
+            HorizontalLayout {
+                spacing: 12px;
+                cross-axis-alignment: center;
+
+                Rectangle {
+                    width: 42px;
+                    height: 42px;
+                    border-radius: 13px;
+                    background: @linear-gradient(135deg, Palette.amber.with-alpha(0.26) 0%, Palette.coral.with-alpha(0.18) 100%);
+                    border-width: 1px;
+                    border-color: Palette.amber.with-alpha(0.4);
+                    Icon {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: 21px;
+                        height: 21px;
+                        kind: 3;
+                        color: Palette.amber;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: root.title; color: #f6f0ff; font-size: 18px; font-weight: 700; }
+                    Text {
+                        text: root.running
+                            ? (root.lang == 0 ? "Installing — do not close Lumen" : root.lang == 1 ? "Встановлення — не закривайте Lumen" : "Установка — не закрывайте Lumen")
+                            : root.finished
+                                ? (root.success
+                                    ? (root.lang == 0 ? "Completed" : root.lang == 1 ? "Завершено" : "Завершено")
+                                    : (root.lang == 0 ? "Finished with an error" : root.lang == 1 ? "Завершено з помилкою" : "Завершено с ошибкой"))
+                                : (root.lang == 0 ? "Confirm the update run" : root.lang == 1 ? "Підтвердьте запуск оновлення" : "Подтвердите запуск обновления");
+                        color: root.finished && !root.success ? Palette.coral : #9c92b4;
+                        font-size: 11px;
+                    }
+                }
+                Text { text: root.progress-label; color: #b7accb; font-size: 12px; font-weight: 700; }
+            }
+
+            // Progress bar (visible during and after the run).
+            Rectangle {
+                height: 10px;
+                border-radius: 5px;
+                background: #ffffff12;
+                clip: true;
+                Rectangle {
+                    height: parent.height;
+                    width: parent.width * root.progress;
+                    border-radius: 5px;
+                    background: @linear-gradient(90deg, Palette.violet 0%, Palette.cyan 55%, Palette.mint 100%);
+                    animate width { duration: 180ms; easing: ease-out; }
+                }
+            }
+
+            if root.running || root.finished : Text {
+                text: root.current;
+                color: #b7accb;
+                font-size: 11px;
+                overflow: elide;
+            }
+
+            if root.error != "" : Rectangle {
+                height: 44px;
+                border-radius: 10px;
+                background: Palette.coral.with-alpha(0.1);
+                border-width: 1px;
+                border-color: Palette.coral.with-alpha(0.35);
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+                    Icon { kind: 11; color: Palette.coral; width: 15px; height: 15px; }
+                    Text { horizontal-stretch: 1; text: root.error; color: #f4b9be; font-size: 11px; overflow: elide; }
+                }
+            }
+
+            // Administrator password: asked for this run only and never stored.
+            if root.needs-password && !root.running && !root.finished : VerticalLayout {
+                spacing: 6px;
+
+                Text {
+                    text: root.lang == 0 ? "Administrator password" : root.lang == 1 ? "Пароль адміністратора" : "Пароль администратора";
+                    color: #d9c9f2;
+                    font-size: 11px;
+                    font-weight: 700;
+                }
+                Rectangle {
+                    height: 42px;
+                    border-radius: 11px;
+                    background: #0a0810cc;
+                    border-width: 1px;
+                    border-color: pw-input.has-focus ? Palette.violet.with-alpha(0.8) : #ffffff22;
+                    animate border-color { duration: 140ms; easing: ease-out; }
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 8px;
+                        cross-axis-alignment: center;
+                        Icon { kind: 11; color: Palette.amber; width: 16px; height: 16px; }
+                        pw-input := TextInput {
+                            horizontal-stretch: 1;
+                            height: 26px;
+                            color: #f2ecfb;
+                            font-size: 13px;
+                            input-type: InputType.password;
+                            single-line: true;
+                            accessible-label: root.lang == 0 ? "Administrator password" : root.lang == 1 ? "Пароль адміністратора" : "Пароль администратора";
+                            text <=> root.password;
+                            accepted => {
+                                if (!root.running) {
+                                    root.confirm(root.password);
+                                    root.password = "";
+                                }
+                            }
+                        }
+                    }
+                }
+                Text {
+                    text: root.lang == 0
+                        ? "Used only for this update batch via sudo. It is not saved, logged or kept in memory afterwards."
+                        : root.lang == 1
+                            ? "Використовується лише для цього пакета оновлень через sudo. Не зберігається, не записується в журнал і не залишається в пам'яті."
+                            : "Используется только для этого пакета обновлений через sudo. Не сохраняется, не записывается в журнал и не остаётся в памяти.";
+                    color: #8f84a8;
+                    font-size: 10px;
+                    wrap: word-wrap;
+                }
+            }
+
+            if !root.needs-password && !root.running && !root.finished : Text {
+                text: root.lang == 0
+                    ? "These packages update without administrator rights."
+                    : root.lang == 1
+                        ? "Ці пакети оновлюються без прав адміністратора."
+                        : "Эти пакеты обновляются без прав администратора.";
+                color: #9c92b4;
+                font-size: 11px;
+            }
+
+            // Collapsible details log.
+            if root.log != "" : HorizontalLayout {
+                height: 26px;
+                spacing: 8px;
+                cross-axis-alignment: center;
+                Rectangle {
+                    width: 3px;
+                    height: 14px;
+                    border-radius: 2px;
+                    background: Palette.cyan;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.lang == 0 ? "Installation details" : root.lang == 1 ? "Деталі встановлення" : "Детали установки";
+                    color: #b7accb;
+                    font-size: 11px;
+                    font-weight: 600;
+                }
+                MiniButton {
+                    height: 24px;
+                    text: root.show-details
+                        ? (root.lang == 0 ? "Hide details" : root.lang == 1 ? "Сховати деталі" : "Скрыть детали")
+                        : (root.lang == 0 ? "Show details" : root.lang == 1 ? "Показати деталі" : "Показать детали");
+                    tone: 4;
+                    picked => { root.show-details = !root.show-details; }
+                }
+            }
+
+            if root.show-details && root.log != "" : Rectangle {
+                vertical-stretch: 1;
+                border-radius: 12px;
+                background: #07050ce6;
+                border-width: 1px;
+                border-color: #ffffff12;
+                clip: true;
+
+                Flickable {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 2px;
+                        width: parent.width;
+
+                        Text {
+                            text: root.log;
+                            color: #c9bfda;
+                            font-size: 10px;
+                            font-family: "monospace";
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+
+            if !root.show-details || root.log == "" : Rectangle { vertical-stretch: 1; }
+
+            HorizontalLayout {
+                height: 38px;
+                spacing: 10px;
+                alignment: end;
+
+                if !root.running && !root.finished : MiniButton {
+                    height: 36px;
+                    text: root.lang == 0 ? "Cancel" : root.lang == 1 ? "Скасувати" : "Отмена";
+                    tone: 0;
+                    picked => { root.closed(); }
+                }
+                if !root.running && !root.finished : ActionButton {
+                    primary: true;
+                    height: 36px;
+                    text: root.lang == 0 ? "Install updates" : root.lang == 1 ? "Встановити оновлення" : "Установить обновления";
+                    picked => {
+                        root.confirm(root.password);
+                        root.password = "";
+                    }
+                }
+                if root.finished : ActionButton {
+                    primary: true;
+                    height: 36px;
+                    text: root.lang == 0 ? "Close" : root.lang == 1 ? "Закрити" : "Закрыть";
+                    picked => { root.closed(); }
+                }
+                if root.running : Text {
+                    text: root.lang == 0 ? "Working…" : root.lang == 1 ? "Виконується…" : "Выполняется…";
+                    color: #9c92b4;
+                    font-size: 11px;
+                }
+            }
+        }
+    }
+}
+
 // ── Installed software inventory ──────────────────────────────────────────
 component InstalledRow inherits Rectangle {
     in-out property <InstalledData> data;
+    callback picked();
 
-    height: 58px;
-    border-radius: 12px;
-    background: #ffffff05;
+    property <color> tone: root.data.source-level == 0 ? Palette.mint
+        : root.data.source-level == 1 ? Palette.violet
+        : root.data.source-level == 2 ? Palette.cyan
+        : root.data.source-level == 3 ? Palette.amber
+        : root.data.source-level == 4 ? Palette.coral
+        : Palette.blue;
+
+    height: 38px;
+    border-radius: 9px;
+    background: ir-ta.pressed
+        ? root.tone.with-alpha(0.2)
+        : root.data.is-selected
+            ? root.tone.with-alpha(0.13)
+            : ir-ta.has-hover ? #ffffff0a : transparent;
     border-width: 1px;
-    border-color: #ffffff0c;
+    border-color: root.data.is-selected ? root.tone.with-alpha(0.45) : transparent;
+    animate background { duration: 110ms; easing: ease-out; }
+    animate border-color { duration: 110ms; easing: ease-out; }
 
     HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 14px;
+        padding-left: 10px;
+        padding-right: 10px;
         spacing: 10px;
         cross-axis-alignment: center;
 
-        VerticalLayout {
+        Rectangle {
+            width: 6px;
+            height: 6px;
+            border-radius: 3px;
+            background: root.tone;
+            opacity: root.data.is-selected ? 1 : 0.55;
+        }
+
+        Text {
             horizontal-stretch: 1;
-            spacing: 3px;
+            text: root.data.name;
+            color: root.data.is-selected ? #ffffff : #e9e2f5;
+            font-size: 12px;
+            font-weight: root.data.is-selected ? 700 : 500;
+            overflow: elide;
+        }
+        Text {
+            width: 96px;
+            text: root.data.version;
+            color: #9c92b4;
+            font-size: 10px;
+            horizontal-alignment: left;
+            overflow: elide;
+        }
+        Rectangle {
+            width: 104px;
+            height: 20px;
+            border-radius: 6px;
+            background: root.tone.with-alpha(0.12);
+            border-width: 1px;
+            border-color: root.tone.with-alpha(0.3);
+            HorizontalLayout {
+                padding-left: 6px;
+                padding-right: 6px;
+                alignment: center;
+                cross-axis-alignment: center;
+                Text {
+                    text: root.data.source;
+                    color: root.tone;
+                    font-size: 9px;
+                    font-weight: 700;
+                    overflow: elide;
+                }
+            }
+        }
+        Text {
+            horizontal-stretch: 1.2;
+            text: root.data.publisher != "" ? root.data.publisher : root.data.id;
+            color: #8f84a8;
+            font-size: 10px;
+            overflow: elide;
+        }
+    }
+
+    ir-ta := TouchArea {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        mouse-cursor: pointer;
+        clicked => { root.picked(); }
+    }
+}
+
+component InstalledDetailPanel inherits Rectangle {
+    in-out property <int> lang: 0;
+    in-out property <bool> has-selection: false;
+    in-out property <InstalledData> data;
+    callback copy(string);
+    callback open-location(string);
+
+    property <color> tone: root.data.source-level == 0 ? Palette.mint
+        : root.data.source-level == 1 ? Palette.violet
+        : root.data.source-level == 2 ? Palette.cyan
+        : root.data.source-level == 3 ? Palette.amber
+        : root.data.source-level == 4 ? Palette.coral
+        : Palette.blue;
+
+    border-radius: 16px;
+    background: @linear-gradient(160deg, #17132699 0%, #0f0d1899 100%);
+    border-width: 1px;
+    border-color: #ffffff14;
+
+    if root.has-selection : VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+
+        HorizontalLayout {
+            spacing: 10px;
+            cross-axis-alignment: center;
+
+            Rectangle {
+                width: 44px;
+                height: 44px;
+                border-radius: 13px;
+                background: root.tone.with-alpha(0.18);
+                border-width: 1px;
+                border-color: root.tone.with-alpha(0.45);
+                Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 22px;
+                    height: 22px;
+                    kind: 4;
+                    color: root.tone;
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 4px;
+                Text {
+                    text: root.data.name;
+                    color: #f6f0ff;
+                    font-size: 13px;
+                    font-weight: 700;
+                    wrap: word-wrap;
+                    max-lines: 2;
+                    overflow: elide;
+                }
+                Rectangle {
+                    width: source-badge.preferred-width + 18px;
+                    height: 19px;
+                    border-radius: 6px;
+                    background: root.tone.with-alpha(0.14);
+                    border-width: 1px;
+                    border-color: root.tone.with-alpha(0.32);
+                    source-badge := Text {
+                        x: 8px;
+                        y: (parent.height - self.height) / 2;
+                        text: root.data.source;
+                        color: root.tone;
+                        font-size: 9px;
+                        font-weight: 700;
+                    }
+                }
+            }
+        }
+
+        Rectangle { height: 1px; background: #ffffff0f; }
+
+        VerticalLayout {
+            spacing: 9px;
 
             HorizontalLayout {
                 spacing: 8px;
                 cross-axis-alignment: center;
-
-                Text {
-                    text: root.data.name;
-                    color: #f2ecfb;
-                    font-size: 12px;
-                    font-weight: 600;
-                    overflow: elide;
-                }
-                Text {
-                    visible: root.data.version != "";
-                    text: root.data.version;
-                    color: #9c92b4;
-                    font-size: 10px;
-                }
-                Rectangle { horizontal-stretch: 1; }
+                Text { width: 92px; text: root.lang == 0 ? "Version" : root.lang == 1 ? "Версія" : "Версия"; color: #7f7597; font-size: 10px; }
+                Text { horizontal-stretch: 1; text: root.data.version == "" ? "—" : root.data.version; color: #e7dff5; font-size: 11px; font-weight: 600; overflow: elide; }
             }
             HorizontalLayout {
-                spacing: 7px;
+                spacing: 8px;
                 cross-axis-alignment: center;
-
-                SourceBadge { text: root.data.source; level: root.data.source-level; }
-                Text {
-                    horizontal-stretch: 1;
-                    text: root.data.detail;
-                    color: #8f84a8;
-                    font-size: 10px;
-                    overflow: elide;
-                }
+                Text { width: 92px; text: root.lang == 0 ? "Publisher" : root.lang == 1 ? "Видавець" : "Издатель"; color: #7f7597; font-size: 10px; }
+                Text { horizontal-stretch: 1; text: root.data.publisher == "" ? "—" : root.data.publisher; color: #e7dff5; font-size: 11px; font-weight: 600; overflow: elide; }
             }
+            HorizontalLayout {
+                spacing: 8px;
+                cross-axis-alignment: center;
+                Text { width: 92px; text: root.lang == 0 ? "Package ID" : root.lang == 1 ? "ID пакета" : "ID пакета"; color: #7f7597; font-size: 10px; }
+                Text { horizontal-stretch: 1; text: root.data.id == "" ? "—" : root.data.id; color: #c9b8e8; font-size: 10px; font-family: "monospace"; wrap: word-wrap; max-lines: 3; overflow: elide; }
+            }
+        }
+
+        Rectangle { height: 1px; background: #ffffff0f; }
+
+        VerticalLayout {
+            spacing: 5px;
+            Text {
+                text: root.lang == 0 ? "INSTALL LOCATION" : root.lang == 1 ? "МІСЦЕ ВСТАНОВЛЕННЯ" : "МЕСТО УСТАНОВКИ";
+                color: root.tone;
+                font-size: 9px;
+                font-weight: 700;
+                letter-spacing: 1.4px;
+            }
+            Text {
+                text: root.data.has-location ? root.data.location : (root.lang == 0 ? "Not reported by the package manager" : root.lang == 1 ? "Менеджер пакетів не повідомляє" : "Менеджер пакетов не сообщает");
+                color: root.data.has-location ? #c9b8e8 : #7f7597;
+                font-size: 10px;
+                font-family: "monospace";
+                wrap: word-wrap;
+                max-lines: 4;
+                overflow: elide;
+            }
+        }
+
+        Rectangle { vertical-stretch: 1; }
+
+        if root.data.id != "" : MiniButton {
+            height: 30px;
+            text: root.lang == 0 ? "Copy package ID" : root.lang == 1 ? "Копіювати ID пакета" : "Копировать ID пакета";
+            tone: 0;
+            picked => { root.copy(root.data.id); }
+        }
+        if root.data.has-location : MiniButton {
+            height: 30px;
+            text: root.lang == 0 ? "Open install folder" : root.lang == 1 ? "Відкрити теку встановлення" : "Открыть папку установки";
+            tone: 4;
+            picked => { root.open-location(root.data.location); }
+        }
+    }
+
+    if !root.has-selection : VerticalLayout {
+        alignment: center;
+        cross-axis-alignment: center;
+        padding: 20px;
+        spacing: 10px;
+        Rectangle {
+            width: 48px;
+            height: 48px;
+            border-radius: 14px;
+            background: #ffffff08;
+            Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 22px;
+                height: 22px;
+                kind: 4;
+                color: #7f7597;
+            }
+        }
+        Text {
+            horizontal-alignment: center;
+            text: root.lang == 0 ? "Select an application" : root.lang == 1 ? "Виберіть програму" : "Выберите программу";
+            color: #b7accb;
+            font-size: 12px;
+            font-weight: 600;
+        }
+        Text {
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            text: root.lang == 0 ? "Version, source, publisher and location appear here." : root.lang == 1 ? "Тут з'являться версія, джерело, видавець і розташування." : "Здесь появятся версия, источник, издатель и расположение.";
+            color: #7f7597;
+            font-size: 10px;
         }
     }
 }
@@ -4627,12 +5748,19 @@ component InstalledView inherits Rectangle {
     in-out property <bool> has-any: false;
     in-out property <bool> has-visible: false;
     in-out property <bool> has-more: false;
+    in-out property <int> sort: 0;
+    in-out property <bool> has-selection: false;
+    in-out property <InstalledData> detail;
     in-out property <[InstalledData]> apps;
     in-out property <[SourceChipData]> chips;
     callback refresh();
     callback filter-changed(string);
     callback source-picked(string);
     callback show-more();
+    callback sort-picked(int);
+    callback picked(string);
+    callback copy(string);
+    callback open-location(string);
 
     property <bool> pulse: false;
     Timer {
@@ -4667,7 +5795,7 @@ component InstalledView inherits Rectangle {
             }
         }
 
-        Rectangle { height: 16px; }
+        Rectangle { height: 14px; }
 
         if root.error != "" : VerticalLayout {
             spacing: 10px;
@@ -4694,9 +5822,9 @@ component InstalledView inherits Rectangle {
                     width: 62px;
                     height: 62px;
                     border-radius: 20px;
-                    background: #8fb8f61c;
+                    background: Palette.mint.with-alpha(0.14);
                     border-width: 1px;
-                    border-color: #8fb8f640;
+                    border-color: Palette.mint.with-alpha(0.35);
                     opacity: root.pulse ? 0.5 : 1;
                     animate opacity { duration: 600ms; easing: ease-in-out; }
                     Icon {
@@ -4705,7 +5833,7 @@ component InstalledView inherits Rectangle {
                         width: 28px;
                         height: 28px;
                         kind: 4;
-                        color: #b9d6fb;
+                        color: Palette.mint;
                     }
                 }
                 Text {
@@ -4719,18 +5847,20 @@ component InstalledView inherits Rectangle {
 
         if root.loaded : VerticalLayout {
             vertical-stretch: 1;
-            spacing: 12px;
+            spacing: 10px;
 
             HorizontalLayout {
                 spacing: 10px;
                 StatCard {
                     horizontal-stretch: 1;
+                    height: 68px;
                     label: root.lang == 0 ? "APPLICATIONS" : root.lang == 1 ? "ПРОГРАМИ" : "ПРОГРАММЫ";
                     value: root.total-count;
-                    tone: 0;
+                    tone: 1;
                 }
                 StatCard {
                     horizontal-stretch: 1.5;
+                    height: 68px;
                     label: root.lang == 0 ? "SOURCES" : root.lang == 1 ? "ДЖЕРЕЛА" : "ИСТОЧНИКИ";
                     value: root.sources-label == "" ? "—" : root.sources-label;
                     value-size: 12;
@@ -4797,7 +5927,7 @@ component InstalledView inherits Rectangle {
 
             if root.has-any : VerticalLayout {
                 vertical-stretch: 1;
-                spacing: 10px;
+                spacing: 8px;
 
                 HorizontalLayout {
                     height: 42px;
@@ -4808,7 +5938,7 @@ component InstalledView inherits Rectangle {
                         horizontal-stretch: 1;
                         icon-kind: 0;
                         text: root.filter;
-                        placeholder: root.lang == 0 ? "Filter by name, version, publisher…" : root.lang == 1 ? "Фільтр за назвою, версією, видавцем…" : "Фильтр по имени, версии, издателю…";
+                        placeholder: root.lang == 0 ? "Filter by name, version, publisher, ID…" : root.lang == 1 ? "Фільтр за назвою, версією, видавцем, ID…" : "Фильтр по имени, версии, издателю, ID…";
                         edited(t) => { root.filter-changed(t); }
                     }
                     Text {
@@ -4819,13 +5949,63 @@ component InstalledView inherits Rectangle {
                 }
 
                 HorizontalLayout {
-                    height: 36px;
-                    spacing: 7px;
+                    height: 32px;
+                    spacing: 6px;
+                    cross-axis-alignment: center;
 
                     for chip in root.chips : Pill {
+                        height: 30px;
                         text: chip.label + " (" + chip.count + ")";
                         active: chip.active;
+                        accent: chip.key == "all" ? Palette.violet
+                            : chip.key == "pacman" || chip.key == "Zypper" ? Palette.mint
+                            : chip.key == "AUR" ? Palette.violet
+                            : chip.key == "DNF" || chip.key == "Winget" || chip.key == "Windows Registry" ? Palette.cyan
+                            : chip.key == "Snap" ? Palette.amber
+                            : chip.key == "APT" ? Palette.coral
+                            : Palette.blue;
                         picked => { root.source-picked(chip.key); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+
+                HorizontalLayout {
+                    height: 32px;
+                    spacing: 6px;
+                    cross-axis-alignment: center;
+
+                    Text {
+                        text: root.lang == 0 ? "Sort:" : root.lang == 1 ? "Сортування:" : "Сортировка:";
+                        color: #7f7597;
+                        font-size: 10px;
+                    }
+                    Pill {
+                        height: 30px;
+                        text: root.lang == 0 ? "Name A–Z" : root.lang == 1 ? "Назва А–Я" : "Имя А–Я";
+                        active: root.sort == 0;
+                        accent: Palette.cyan;
+                        picked => { root.sort-picked(0); }
+                    }
+                    Pill {
+                        height: 30px;
+                        text: root.lang == 0 ? "Name Z–A" : root.lang == 1 ? "Назва Я–А" : "Имя Я–А";
+                        active: root.sort == 1;
+                        accent: Palette.cyan;
+                        picked => { root.sort-picked(1); }
+                    }
+                    Pill {
+                        height: 30px;
+                        text: root.lang == 0 ? "Source" : root.lang == 1 ? "Джерело" : "Источник";
+                        active: root.sort == 2;
+                        accent: Palette.cyan;
+                        picked => { root.sort-picked(2); }
+                    }
+                    Pill {
+                        height: 30px;
+                        text: root.lang == 0 ? "Version" : root.lang == 1 ? "Версія" : "Версия";
+                        active: root.sort == 3;
+                        accent: Palette.cyan;
+                        picked => { root.sort-picked(3); }
                     }
                     Rectangle { horizontal-stretch: 1; }
                 }
@@ -4846,36 +6026,110 @@ component InstalledView inherits Rectangle {
                     }
                 }
 
-                if root.has-visible : Rectangle {
+                if root.has-visible : HorizontalLayout {
                     vertical-stretch: 1;
-                    clip: true;
+                    spacing: 12px;
 
-                    inv-flick := Flickable {
-                        x: 0;
-                        y: 0;
-                        width: parent.width;
-                        height: parent.height;
+                    // Compact table (left)
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        clip: true;
 
                         VerticalLayout {
-                            width: inv-flick.width;
-                            spacing: 6px;
-                            padding-bottom: 8px;
+                            spacing: 4px;
 
-                            for app in root.apps : InstalledRow {
-                                data: app;
+                            // Column header
+                            Rectangle {
+                                height: 26px;
+                                border-radius: 8px;
+                                background: #ffffff07;
+
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    spacing: 10px;
+                                    cross-axis-alignment: center;
+
+                                    Rectangle { width: 6px; height: 6px; background: transparent; }
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: root.lang == 0 ? "NAME" : root.lang == 1 ? "НАЗВА" : "НАЗВАНИЕ";
+                                        color: #7f7597;
+                                        font-size: 9px;
+                                        font-weight: 700;
+                                        letter-spacing: 1.2px;
+                                    }
+                                    Text {
+                                        width: 96px;
+                                        text: root.lang == 0 ? "VERSION" : root.lang == 1 ? "ВЕРСІЯ" : "ВЕРСИЯ";
+                                        color: #7f7597;
+                                        font-size: 9px;
+                                        font-weight: 700;
+                                        letter-spacing: 1.2px;
+                                    }
+                                    Text {
+                                        width: 104px;
+                                        text: root.lang == 0 ? "SOURCE" : root.lang == 1 ? "ДЖЕРЕЛО" : "ИСТОЧНИК";
+                                        color: #7f7597;
+                                        font-size: 9px;
+                                        font-weight: 700;
+                                        letter-spacing: 1.2px;
+                                    }
+                                    Text {
+                                        horizontal-stretch: 1.2;
+                                        text: root.lang == 0 ? "PUBLISHER / ID" : root.lang == 1 ? "ВИДАВЕЦЬ / ID" : "ИЗДАТЕЛЬ / ID";
+                                        color: #7f7597;
+                                        font-size: 9px;
+                                        font-weight: 700;
+                                        letter-spacing: 1.2px;
+                                    }
+                                }
                             }
 
-                            if root.has-more : HorizontalLayout {
-                                padding-top: 6px;
-                                alignment: center;
-                                MiniButton {
-                                    height: 32px;
-                                    text: root.lang == 0 ? "Show more" : root.lang == 1 ? "Показати більше" : "Показать больше";
-                                    tone: 4;
-                                    picked => { root.show-more(); }
+                            Rectangle {
+                                vertical-stretch: 1;
+                                clip: true;
+
+                                inv-flick := Flickable {
+                                    x: 0;
+                                    y: 0;
+                                    width: parent.width;
+                                    height: parent.height;
+
+                                    VerticalLayout {
+                                        width: inv-flick.width;
+                                        spacing: 2px;
+                                        padding-bottom: 8px;
+
+                                        for app in root.apps : InstalledRow {
+                                            data: app;
+                                            picked => { root.picked(app.id != "" ? app.id : app.name); }
+                                        }
+
+                                        if root.has-more : HorizontalLayout {
+                                            padding-top: 6px;
+                                            alignment: center;
+                                            MiniButton {
+                                                height: 30px;
+                                                text: root.lang == 0 ? "Show more" : root.lang == 1 ? "Показати більше" : "Показать больше";
+                                                tone: 4;
+                                                picked => { root.show-more(); }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
+                    }
+
+                    // Details (right)
+                    InstalledDetailPanel {
+                        width: 300px;
+                        lang: root.lang;
+                        has-selection: root.has-selection;
+                        data: root.detail;
+                        copy(text) => { root.copy(text); }
+                        open-location(path) => { root.open-location(path); }
                     }
                 }
             }
@@ -5891,6 +7145,19 @@ export component AppWindow inherits Window {
     in-out property <[DriverData]> driver-results;
     in-out property <string> driver-results-label;
     in-out property <[string]> driver-examples;
+    in-out property <[SourceChipData]> driver-class-chips;
+    in-out property <bool> driver-has-selection: false;
+    in-out property <string> driver-detail-name;
+    in-out property <string> driver-detail-class;
+    in-out property <int> driver-detail-class-tone: 5;
+    in-out property <string> driver-detail-manufacturer;
+    in-out property <string> driver-detail-status;
+    in-out property <bool> driver-detail-problem: false;
+    in-out property <string> driver-detail-version;
+    in-out property <bool> driver-detail-has-version: false;
+    in-out property <string> driver-detail-ids;
+    in-out property <string> driver-detail-hardware-id;
+    in-out property <bool> driver-detail-has-id: false;
     // Driver install dialog.
     in-out property <bool> driver-install-open: false;
     in-out property <bool> driver-install-rendered: false;
@@ -5917,6 +7184,20 @@ export component AppWindow inherits Window {
     in-out property <bool> updates-has-any: false;
     in-out property <bool> updates-has-visible: false;
     in-out property <[UpdateData]> updates;
+    // In-app package update run (ADR-016).
+    in-out property <bool> updates-install-open: false;
+    in-out property <bool> updates-install-running: false;
+    in-out property <int> updates-install-done: 0;
+    in-out property <int> updates-install-total: 0;
+    in-out property <float> updates-install-progress: 0.0;
+    in-out property <string> updates-install-progress-label;
+    in-out property <string> updates-install-title;
+    in-out property <string> updates-install-current;
+    in-out property <string> updates-install-log;
+    in-out property <string> updates-install-error;
+    in-out property <bool> updates-install-finished: false;
+    in-out property <bool> updates-install-success: false;
+    in-out property <bool> updates-install-needs-password: false;
     // Installed inventory.
     in-out property <bool> installed-loading: false;
     in-out property <bool> installed-loaded: false;
@@ -5931,6 +7212,20 @@ export component AppWindow inherits Window {
     in-out property <bool> installed-has-more: false;
     in-out property <[InstalledData]> installed-apps;
     in-out property <[SourceChipData]> installed-chips;
+    in-out property <int> installed-sort: 0;
+    in-out property <bool> installed-has-selection: false;
+    in-out property <InstalledData> installed-detail: {
+        name: "",
+        id: "",
+        version: "",
+        source: "",
+        source-level: 5,
+        detail: "",
+        publisher: "",
+        location: "",
+        has-location: false,
+        is-selected: false,
+    };
     // History.
     in-out property <bool> history-loading: false;
     in-out property <bool> history-loaded: false;
@@ -6028,6 +7323,9 @@ export component AppWindow inherits Window {
     callback driver-devices-refresh();
     callback driver-device-filter-changed(string);
     callback driver-device-search(string);
+    callback driver-device-picked(int);
+    callback driver-class-picked(string);
+    callback driver-copy-id(string);
     callback driver-download(int);
     callback driver-install(int);
     callback driver-install-confirm();
@@ -6035,10 +7333,18 @@ export component AppWindow inherits Window {
     callback updates-refresh();
     callback updates-filter-changed(string);
     callback updates-copy-command(string);
+    callback updates-install-one(string, string);
+    callback updates-install-all();
+    callback updates-install-confirm(string);
+    callback updates-install-closed();
     callback installed-refresh();
     callback installed-filter-changed(string);
     callback installed-source-picked(string);
     callback installed-show-more();
+    callback installed-sort-picked(int);
+    callback installed-picked(string);
+    callback installed-copy(string);
+    callback installed-open-location(string);
     callback history-refresh();
     callback history-picked(string);
     callback history-clear();
@@ -6059,7 +7365,7 @@ export component AppWindow inherits Window {
     preferred-height: 800px;
     min-width: 960px;
     min-height: 640px;
-    background: @linear-gradient(160deg, #130f1e 0%, #0c0a13 55%, #0e1018 100%);
+    background: @linear-gradient(155deg, #151022 0%, #0b0914 52%, #0b111b 100%);
     default-font-family: "Noto Sans";
 
     // Launch motion: the whole shell fades in and settles once.
@@ -6119,6 +7425,7 @@ export component AppWindow inherits Window {
                 if (root.details-open) { root.details-open = false; return accept; }
                 if (root.driver-install-open) { root.driver-install-closed(); return accept; }
                 if (root.update-open) { root.update-closed(); return accept; }
+                if (root.updates-install-open) { root.updates-install-closed(); return accept; }
                 return reject;
             }
             reject
@@ -6139,7 +7446,7 @@ export component AppWindow inherits Window {
         Rectangle {
             width: 228px;
             height: 100%;
-            background: #0a0810b8;
+            background: @linear-gradient(180deg, #0f0b1ce6 0%, #090711e6 100%);
 
             Rectangle {
                 x: parent.width - 1px;
@@ -6221,6 +7528,7 @@ export component AppWindow inherits Window {
                     NavItem {
                         label: root.lang == 0 ? "Search" : root.lang == 1 ? "Пошук" : "Поиск";
                         icon-kind: 0;
+                        accent: Palette.violet;
                         active: root.current-view == 0;
                         picked => { root.current-view = 0; }
                     }
@@ -6231,12 +7539,14 @@ export component AppWindow inherits Window {
                                 ? "Завантаження"
                                 : "Загрузки";
                         icon-kind: 1;
+                        accent: Palette.cyan;
                         active: root.current-view == 1;
                         picked => { root.current-view = 1; }
                     }
                     NavItem {
                         label: root.lang == 0 ? "Drivers" : root.lang == 1 ? "Драйвери" : "Драйверы";
                         icon-kind: 2;
+                        accent: Palette.amber;
                         active: root.current-view == 2;
                         picked => { root.current-view = 2; }
                     }
@@ -6247,6 +7557,7 @@ export component AppWindow inherits Window {
                                 ? "Оновлення"
                                 : "Обновления";
                         icon-kind: 3;
+                        accent: Palette.coral;
                         active: root.current-view == 3;
                         picked => { root.current-view = 3; }
                     }
@@ -6257,12 +7568,14 @@ export component AppWindow inherits Window {
                                 ? "Встановлені"
                                 : "Установленные";
                         icon-kind: 4;
+                        accent: Palette.mint;
                         active: root.current-view == 4;
                         picked => { root.current-view = 4; }
                     }
                     NavItem {
                         label: root.lang == 0 ? "History" : root.lang == 1 ? "Історія" : "История";
                         icon-kind: 5;
+                        accent: Palette.pink;
                         active: root.current-view == 5;
                         picked => { root.current-view = 5; }
                     }
@@ -6273,6 +7586,7 @@ export component AppWindow inherits Window {
                                 ? "Налаштування"
                                 : "Настройки";
                         icon-kind: 6;
+                        accent: Palette.blue;
                         active: root.current-view == 6;
                         picked => { root.current-view = 6; }
                     }
@@ -6351,6 +7665,22 @@ export component AppWindow inherits Window {
         Rectangle {
             horizontal-stretch: 1;
             height: 100%;
+
+            // Soft colour wash so the content area is not a flat dark slab.
+            Rectangle {
+                x: parent.width - 420px;
+                y: 0;
+                width: 420px;
+                height: 260px;
+                background: @linear-gradient(135deg, transparent 0%, Palette.cyan.with-alpha(0.045) 100%);
+            }
+            Rectangle {
+                x: 0;
+                y: parent.height - 260px;
+                width: 360px;
+                height: 260px;
+                background: @linear-gradient(315deg, Palette.violet.with-alpha(0.045) 0%, transparent 100%);
+            }
 
             VerticalLayout {
                 padding-left: 30px;
@@ -6441,6 +7771,19 @@ export component AppWindow inherits Window {
                         drivers: root.driver-results;
                         results-label: root.driver-results-label;
                         examples: root.driver-examples;
+                        class-chips: root.driver-class-chips;
+                        has-selection: root.driver-has-selection;
+                        detail-name: root.driver-detail-name;
+                        detail-class: root.driver-detail-class;
+                        detail-class-tone: root.driver-detail-class-tone;
+                        detail-manufacturer: root.driver-detail-manufacturer;
+                        detail-status: root.driver-detail-status;
+                        detail-problem: root.driver-detail-problem;
+                        detail-version: root.driver-detail-version;
+                        detail-has-version: root.driver-detail-has-version;
+                        detail-ids: root.driver-detail-ids;
+                        detail-hardware-id: root.driver-detail-hardware-id;
+                        detail-has-id: root.driver-detail-has-id;
                         tab-picked(t) => { root.driver-tab = t; root.driver-tab-picked(t); }
                         query-changed(q) => { root.driver-query-changed(q); }
                         search(q) => { root.driver-search(q); }
@@ -6448,6 +7791,9 @@ export component AppWindow inherits Window {
                         devices-refresh => { root.driver-devices-refresh(); }
                         device-filter-changed(f) => { root.driver-device-filter-changed(f); }
                         device-search-driver(id) => { root.driver-device-search(id); }
+                        device-picked(i) => { root.driver-device-picked(i); }
+                        class-picked(k) => { root.driver-class-picked(k); }
+                        copy-id(text) => { root.driver-copy-id(text); }
                         driver-download(i) => { root.driver-download(i); }
                         driver-install(i) => { root.driver-install(i); }
                     }
@@ -6477,6 +7823,8 @@ export component AppWindow inherits Window {
                         refresh => { root.updates-refresh(); }
                         filter-changed(f) => { root.updates-filter-changed(f); }
                         copy-command(c) => { root.updates-copy-command(c); }
+                        install-one(n, c) => { root.updates-install-one(n, c); }
+                        install-all => { root.updates-install-all(); }
                     }
 
                     InstalledView {
@@ -6502,10 +7850,17 @@ export component AppWindow inherits Window {
                         has-more: root.installed-has-more;
                         apps: root.installed-apps;
                         chips: root.installed-chips;
+                        sort: root.installed-sort;
+                        has-selection: root.installed-has-selection;
+                        detail: root.installed-detail;
                         refresh => { root.installed-refresh(); }
                         filter-changed(f) => { root.installed-filter-changed(f); }
                         source-picked(k) => { root.installed-source-picked(k); }
                         show-more => { root.installed-show-more(); }
+                        sort-picked(i) => { root.installed-sort-picked(i); }
+                        picked(k) => { root.installed-picked(k); }
+                        copy(text) => { root.installed-copy(text); }
+                        open-location(path) => { root.installed-open-location(path); }
                     }
 
                     HistoryView {
@@ -6671,6 +8026,30 @@ export component AppWindow inherits Window {
             error: root.update-error;
             install => { root.update-install(); }
             closed => { root.update-closed(); }
+        }
+
+        UpdatesInstallDialog {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            shown: root.updates-install-open;
+            visible: root.updates-install-open;
+            lang: root.lang;
+            title: root.updates-install-title;
+            running: root.updates-install-running;
+            done: root.updates-install-done;
+            total: root.updates-install-total;
+            progress: root.updates-install-progress;
+            progress-label: root.updates-install-progress-label;
+            current: root.updates-install-current;
+            log: root.updates-install-log;
+            error: root.updates-install-error;
+            finished: root.updates-install-finished;
+            success: root.updates-install-success;
+            needs-password: root.updates-install-needs-password;
+            confirm(password) => { root.updates-install-confirm(password); }
+            closed => { root.updates-install-closed(); }
         }
 
         // Toast

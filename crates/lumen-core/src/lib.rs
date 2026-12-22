@@ -12,6 +12,7 @@ pub mod db;
 pub mod device;
 pub mod downloader;
 pub mod events;
+pub mod icons;
 pub mod installer;
 pub mod inventory;
 pub mod models;

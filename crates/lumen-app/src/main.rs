@@ -207,6 +207,10 @@ struct AppState {
     pending_toast: Option<String>,
     selected_download: Option<String>,
     selected_torrent: Option<String>,
+    // Search-result source icons (cached favicons, ADR-016 design refresh).
+    icon_dir: PathBuf,
+    icon_cache: std::collections::HashMap<String, PathBuf>,
+    icons_requested: std::collections::HashSet<String>,
     // Drivers (Stage 5).
     platform: PlatformInfo,
     driver_tab: i32,
@@ -216,6 +220,8 @@ struct AppState {
     driver_devices_loaded: bool,
     driver_devices_loading: bool,
     driver_device_filter: String,
+    driver_class_filter: String,
+    driver_selected_device: Option<usize>,
     driver_results: Vec<DriverDetail>,
     driver_searched_id: String,
     driver_searching: bool,
@@ -235,6 +241,17 @@ struct AppState {
     updates_loading: bool,
     updates_error: String,
     updates_filter: String,
+    // In-app package update run (ADR-016). The password is never stored here.
+    updates_install_open: bool,
+    updates_install_running: bool,
+    updates_install_done: usize,
+    updates_install_total: usize,
+    updates_install_current: String,
+    updates_install_log: Vec<String>,
+    updates_install_error: String,
+    updates_install_finished: bool,
+    updates_install_success: bool,
+    updates_pending: Vec<(String, String)>,
     // Installed software inventory.
     inventory: Option<InventoryResult>,
     inventory_loading: bool,
@@ -242,6 +259,8 @@ struct AppState {
     inventory_filter: String,
     inventory_source: String,
     inventory_visible: usize,
+    inventory_sort: i32,
+    inventory_selected: Option<String>,
     // Search history.
     history: Vec<SearchHistoryEntry>,
     history_loaded: bool,
@@ -520,7 +539,32 @@ fn source_detail(source: &SourceOption) -> String {
     }
 }
 
-fn tile_from_group(index: usize, group: &FileGroup, lang: i32) -> Option<TileData> {
+/// Colour family for a search result card, derived from its category.
+fn category_tone(category: &str) -> i32 {
+    match category {
+        "app" => 0,
+        "document" => 1,
+        "video" | "audio" | "image" | "media" => 2,
+        "archive" => 3,
+        _ => 4,
+    }
+}
+
+/// Host of the highest-ranked source that has an HTTP(S) URL. Used to fetch
+/// the source's favicon for the result card.
+fn group_icon_host(group: &FileGroup) -> Option<String> {
+    group
+        .sources
+        .iter()
+        .find_map(|source| lumen_core::icons::host_from_url(&source.url))
+}
+
+fn tile_from_group(
+    index: usize,
+    group: &FileGroup,
+    lang: i32,
+    icon_cache: &std::collections::HashMap<String, PathBuf>,
+) -> Option<TileData> {
     let best = group.sources.first()?;
     let mut sources_text = sources_word(group.sources.len(), lang);
     if let Some(parent) = group.parent.as_deref().filter(|p| !p.is_empty()) {
@@ -534,10 +578,40 @@ fn tile_from_group(index: usize, group: &FileGroup, lang: i32) -> Option<TileDat
     } else {
         t(lang, "No official", "Без офіційного", "Без официального").to_string()
     };
+    let host = group_icon_host(group);
+    let icon_path = host.as_ref().and_then(|host| icon_cache.get(host));
+    let image = icon_path
+        .and_then(|path| slint::Image::load_from_path(path).ok())
+        .unwrap_or_default();
+    let has_image = image.size().width > 0 && image.size().height > 0;
+    let source_text = source_label(&best.source, lang);
+    let summary = match &host {
+        Some(host) if !host.is_empty() && *host != source_text => format!("{source_text} · {host}"),
+        _ => source_text.clone(),
+    };
+    let description = best
+        .description
+        .as_deref()
+        .map(str::trim)
+        .filter(|d| !d.is_empty())
+        .map(|d| {
+            if d.chars().count() > 120 {
+                format!("{}…", d.chars().take(117).collect::<String>())
+            } else {
+                d.to_string()
+            }
+        })
+        .unwrap_or_default();
     Some(TileData {
         index: index as i32,
         title: group.title.clone().into(),
         icon_kind: icon_kind(&group.category),
+        category_label: category_label(&group.category, lang).into(),
+        category_tone: category_tone(&group.category),
+        image,
+        has_image,
+        summary: summary.into(),
+        description: description.into(),
         trust_level: trust_index(best.trust),
         trust_label: trust_label(best.trust, lang).into(),
         rating: rating_stars(best.rating).into(),
@@ -549,6 +623,64 @@ fn tile_from_group(index: usize, group: &FileGroup, lang: i32) -> Option<TileDat
     })
 }
 
+fn source_kind(source: &SourceOption) -> i32 {
+    if source.url.starts_with("magnet:") || source.source == "Torrent" {
+        return 2;
+    }
+    match source.source.as_str() {
+        "Package Managers"
+        | "Winget"
+        | "Snapcraft"
+        | "Flathub"
+        | "PyPI"
+        | "npm"
+        | "crates.io"
+        | "Fedora / rpmfusion"
+        | "Chocolatey"
+        | "Scoop"
+        | "Microsoft Store"
+        | "Microsoft Update Catalog" => return 3,
+        _ => {}
+    }
+    if source.trust == TrustLevel::Official || source.source == "Official" {
+        return 0;
+    }
+    1
+}
+
+fn source_explanation(source: &SourceOption, lang: i32) -> String {
+    match source_kind(source) {
+        0 => t(
+            lang,
+            "Official source: published by the project's maintainers or its official repository.",
+            "Офіційне джерело: опубліковано супровідниками проєкту або в його офіційному репозиторії.",
+            "Официальный источник: опубликовано сопровождающими проекта или в его официальном репозитории.",
+        )
+        .to_string(),
+        2 => t(
+            lang,
+            "Peer-to-peer torrent: download speed depends on seeders.",
+            "P2P-торрент: швидкість завантаження залежить від кількості сідів.",
+            "P2P-торрент: скорость загрузки зависит от количества сидов.",
+        )
+        .to_string(),
+        3 => t(
+            lang,
+            "Package manager source: installed through the system package tool.",
+            "Джерело менеджера пакетів: встановлюється системним засобом пакетів.",
+            "Источник менеджера пакетов: устанавливается системным средством пакетов.",
+        )
+        .to_string(),
+        _ => t(
+            lang,
+            "Third-party website: the file is hosted outside the official site.",
+            "Сторонній веб-сайт: файл розміщено поза офіційним сайтом.",
+            "Сторонний веб-сайт: файл размещён вне официального сайта.",
+        )
+        .to_string(),
+    }
+}
+
 fn source_data(source: &SourceOption, lang: i32) -> SourceData {
     let is_magnet = source.url.starts_with("magnet:");
     let action_label = if is_magnet {
@@ -557,8 +689,17 @@ fn source_data(source: &SourceOption, lang: i32) -> SourceData {
         t(lang, "Download", "Завантажити", "Скачать")
     };
     let show_risk = source.risk != "safe";
+    let host = if is_magnet {
+        t(lang, "BitTorrent network", "Мережа BitTorrent", "Сеть BitTorrent").to_string()
+    } else {
+        lumen_core::icons::host_from_url(&source.url).unwrap_or_default()
+    };
     SourceData {
         source_label: source_label(&source.source, lang).into(),
+        source_kind: source_kind(source),
+        host: host.into(),
+        explanation: source_explanation(source, lang).into(),
+        is_magnet,
         detail: source_detail(source).into(),
         trust_level: trust_index(source.trust),
         trust_label: trust_label(source.trust, lang).into(),
@@ -988,16 +1129,66 @@ fn populate_sources(ui: &AppWindow, st: &mut AppState) {
     ui.set_sources(ModelRc::new(VecModel::from(sources)));
 }
 
+/// Fetch favicons for the visible result hosts in the background and refresh
+/// the cards as each icon arrives. Failures are silent (the UI keeps its
+/// coloured category glyph).
+fn request_group_icons(
+    ui_weak: slint::Weak<AppWindow>,
+    state: SharedState,
+    hosts: Vec<String>,
+    generation: u64,
+) {
+    let mut seen = std::collections::HashSet::new();
+    let (to_fetch, rt, dir) = {
+        let mut st = state.lock().unwrap();
+        let mut to_fetch = Vec::new();
+        for host in hosts {
+            if !seen.insert(host.clone()) {
+                continue;
+            }
+            if st.icon_cache.contains_key(&host) || st.icons_requested.contains(&host) {
+                continue;
+            }
+            if to_fetch.len() >= 24 {
+                break;
+            }
+            st.icons_requested.insert(host.clone());
+            to_fetch.push(host);
+        }
+        (to_fetch, st.rt.clone(), st.icon_dir.clone())
+    };
+    for host in to_fetch {
+        let ui_weak = ui_weak.clone();
+        let state = state.clone();
+        let dir = dir.clone();
+        rt.spawn(async move {
+            let Some(path) = lumen_core::icons::icon_for_host(&dir, &host).await else {
+                return;
+            };
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(ui) = ui_weak.upgrade() else { return };
+                let mut st = state.lock().unwrap();
+                if st.search_seq != generation {
+                    return;
+                }
+                st.icon_cache.insert(host, path);
+                refresh_tiles(&ui, &mut st);
+            });
+        });
+    }
+}
+
 /// Rebuild the visible tile model from cached groups for the active category.
 fn refresh_tiles(ui: &AppWindow, st: &mut AppState) {
     let lang = st.lang;
     let category = st.category;
+    let icon_cache = st.icon_cache.clone();
     let visible: Vec<TileData> = st
         .groups
         .iter()
         .enumerate()
         .filter(|(_, group)| matches_category(category, &group.category))
-        .filter_map(|(index, group)| tile_from_group(index, group, lang))
+        .filter_map(|(index, group)| tile_from_group(index, group, lang, &icon_cache))
         .collect();
     let visible_count = visible.len();
     let total = st.groups.len();
@@ -1128,12 +1319,21 @@ fn schedule_search(ui: &AppWindow, state: &SharedState, query: String, immediate
                     st.groups = groups;
                     st.selected_group = None;
                     refresh_tiles(&ui, &mut st);
-
+                    let hosts: Vec<String> = st
+                        .groups
+                        .iter()
+                        .filter_map(group_icon_host)
+                        .collect();
                     // Persist history in the background; failures are non-fatal.
                     let core = st.core.clone();
                     let rt = st.rt.clone();
-                    let history_query = query.clone();
                     let count = st.groups.len() as i64;
+                    // Release the state lock before spawning icon fetches, which
+                    // take the same lock when they read the cache.
+                    drop(st);
+                    request_group_icons(ui.as_weak(), shared.clone(), hosts, generation);
+
+                    let history_query = query.clone();
                     rt.spawn(async move {
                         let _ = core
                             .db
@@ -1146,6 +1346,7 @@ fn schedule_search(ui: &AppWindow, state: &SharedState, query: String, immediate
                         .ok()
                         .and_then(|v| v.parse::<i32>().ok())
                     {
+                        let mut st = shared.lock().unwrap();
                         open_group(&ui, &mut st, index);
                         if let Some(source_index) = std::env::var("LUMEN_QA_SOURCE_ACTION")
                             .ok()
@@ -1922,6 +2123,46 @@ fn wire(ui: &AppWindow, state: &SharedState, tray: &slint::Weak<LumenTray>) {
     {
         let ui_weak = ui.as_weak();
         let state = state.clone();
+        ui.on_driver_device_picked(move |index| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let mut st = state.lock().unwrap();
+            st.driver_selected_device = Some(index.max(0) as usize);
+            apply_drivers_view(&ui, &st);
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_driver_class_picked(move |key| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let mut st = state.lock().unwrap();
+            st.driver_class_filter = key.to_string();
+            apply_drivers_view(&ui, &st);
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_driver_copy_id(move |text| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let text = text.to_string();
+            if text.is_empty() {
+                return;
+            }
+            let lang = state.lock().unwrap().lang;
+            let message = match copy_to_clipboard(&text) {
+                Ok(()) => t(lang, "Hardware ID copied", "ID обладнання скопійовано", "ID оборудования скопирован").to_string(),
+                Err(error) => format!(
+                    "{}: {error}",
+                    t(lang, "Could not copy", "Не вдалося скопіювати", "Не удалось скопировать")
+                ),
+            };
+            show_toast_weak(&ui.as_weak(), &state, message);
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
         ui.on_driver_download(move |index| {
             let Some(ui) = ui_weak.upgrade() else { return };
             handle_driver_download(&ui, &state, index);
@@ -1999,6 +2240,80 @@ fn wire(ui: &AppWindow, state: &SharedState, tray: &slint::Weak<LumenTray>) {
     {
         let ui_weak = ui.as_weak();
         let state = state.clone();
+        ui.on_updates_install_one(move |name, command| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let command = command.to_string();
+            if command.trim().is_empty() {
+                return;
+            }
+            open_updates_install(&ui, &state, vec![(name.to_string(), command)]);
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_updates_install_all(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let pending: Vec<(String, String)> = {
+                let st = state.lock().unwrap();
+                let needle = st.updates_filter.trim().to_lowercase();
+                st.updates
+                    .as_ref()
+                    .map(|result| {
+                        result
+                            .updates
+                            .iter()
+                            .filter(|update| update_matches(update, &needle))
+                            .filter_map(|update| {
+                                let command = update.update_command.clone()?;
+                                if command.trim().is_empty() {
+                                    None
+                                } else {
+                                    Some((update.name.clone(), command))
+                                }
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            };
+            if pending.is_empty() {
+                let lang = state.lock().unwrap().lang;
+                show_toast_weak(
+                    &ui.as_weak(),
+                    &state,
+                    t(lang, "No updatable packages", "Немає пакетів для оновлення", "Нет пакетов для обновления").to_string(),
+                );
+                return;
+            }
+            open_updates_install(&ui, &state, pending);
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_updates_install_confirm(move |password| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            confirm_updates_install(&ui, &state, password.to_string());
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_updates_install_closed(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let mut st = state.lock().unwrap();
+            if st.updates_install_running {
+                return;
+            }
+            st.updates_install_open = false;
+            st.updates_pending.clear();
+            st.updates_install_error.clear();
+            apply_updates_install_dialog(&ui, &st);
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
         ui.on_installed_refresh(move || {
             refresh_inventory(ui_weak.clone(), state.clone());
         });
@@ -2010,7 +2325,7 @@ fn wire(ui: &AppWindow, state: &SharedState, tray: &slint::Weak<LumenTray>) {
             let Some(ui) = ui_weak.upgrade() else { return };
             let mut st = state.lock().unwrap();
             st.inventory_filter = filter.to_string();
-            st.inventory_visible = 100;
+            st.inventory_visible = 250;
             apply_inventory_view(&ui, &st);
         });
     }
@@ -2021,7 +2336,7 @@ fn wire(ui: &AppWindow, state: &SharedState, tray: &slint::Weak<LumenTray>) {
             let Some(ui) = ui_weak.upgrade() else { return };
             let mut st = state.lock().unwrap();
             st.inventory_source = key.to_string();
-            st.inventory_visible = 100;
+            st.inventory_visible = 250;
             apply_inventory_view(&ui, &st);
         });
     }
@@ -2031,8 +2346,69 @@ fn wire(ui: &AppWindow, state: &SharedState, tray: &slint::Weak<LumenTray>) {
         ui.on_installed_show_more(move || {
             let Some(ui) = ui_weak.upgrade() else { return };
             let mut st = state.lock().unwrap();
-            st.inventory_visible += 100;
+            st.inventory_visible += 250;
             apply_inventory_view(&ui, &st);
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_installed_sort_picked(move |sort| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let mut st = state.lock().unwrap();
+            st.inventory_sort = sort.clamp(0, 3);
+            apply_inventory_view(&ui, &st);
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_installed_picked(move |key| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let mut st = state.lock().unwrap();
+            st.inventory_selected = Some(key.to_string());
+            apply_inventory_view(&ui, &st);
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_installed_copy(move |text| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let text = text.to_string();
+            if text.is_empty() {
+                return;
+            }
+            let lang = state.lock().unwrap().lang;
+            let message = match copy_to_clipboard(&text) {
+                Ok(()) => t(lang, "Copied to clipboard", "Скопійовано в буфер", "Скопировано в буфер").to_string(),
+                Err(error) => format!(
+                    "{}: {error}",
+                    t(lang, "Could not copy", "Не вдалося скопіювати", "Не удалось скопировать")
+                ),
+            };
+            show_toast_weak(&ui.as_weak(), &state, message);
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_installed_open_location(move |location| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let location = location.to_string();
+            let path = std::path::Path::new(&location);
+            if location.trim().is_empty() || !path.exists() {
+                let lang = state.lock().unwrap().lang;
+                show_toast_weak(
+                    &ui.as_weak(),
+                    &state,
+                    t(lang, "Installation folder not found", "Теку встановлення не знайдено", "Папка установки не найдена").to_string(),
+                );
+                return;
+            }
+            if let Err(error) = open::that_detached(path) {
+                show_toast_weak(&ui.as_weak(), &state, format!("{error}"));
+            }
         });
     }
     {
@@ -2285,7 +2661,36 @@ fn driver_placeholder(platform: &PlatformInfo, lang: i32) -> String {
     }
 }
 
-fn device_data(dev: &DeviceItem, lang: i32) -> DeviceData {
+/// Broad category used to colour and filter devices in the driver centre.
+fn device_class_key(class: &str) -> &'static str {
+    let lower = class.to_lowercase();
+    if lower.contains("display") || lower.contains("graphics") || lower.contains("3d") || lower.contains("video") {
+        "display"
+    } else if lower.contains("audio") || lower.contains("sound") || lower.contains("media") || lower.contains("multimedia") {
+        "audio"
+    } else if lower.contains("network") || lower.contains("ethernet") || lower.contains("wifi") || lower.contains("wireless") || lower.contains("bluetooth") || lower.contains("net") {
+        "network"
+    } else if lower.contains("storage") || lower.contains("disk") || lower.contains("nvme") || lower.contains("scsi") || lower.contains("usb") || lower.contains("hdc") {
+        "storage"
+    } else if lower.contains("input") || lower.contains("keyboard") || lower.contains("mouse") || lower.contains("hid") {
+        "input"
+    } else {
+        "other"
+    }
+}
+
+fn device_class_tone(class: &str) -> i32 {
+    match device_class_key(class) {
+        "display" => 0,
+        "audio" => 1,
+        "network" => 2,
+        "storage" => 3,
+        "input" => 4,
+        _ => 5,
+    }
+}
+
+fn device_data(dev: &DeviceItem, index: usize, lang: i32) -> DeviceData {
     let hardware_id = dev.hardware_ids.first().cloned().unwrap_or_default();
     let manufacturer = if dev.manufacturer.trim().is_empty() {
         "—".to_string()
@@ -2297,16 +2702,23 @@ fn device_data(dev: &DeviceItem, lang: i32) -> DeviceData {
     } else {
         hardware_id
     };
+    let version = dev.driver_version.trim().to_string();
+    let has_version = !version.is_empty() && version != "N/A";
     DeviceData {
+        index: index as i32,
         name: dev.name.clone().into(),
         class_label: dev.class.clone().into(),
+        class_tone: device_class_tone(&dev.class),
         manufacturer: manufacturer.into(),
         hardware_id: hardware_label.into(),
+        all_ids: dev.hardware_ids.join("\n").into(),
+        driver_version: if has_version { version } else { "—".to_string() }.into(),
+        has_driver_version: has_version,
         is_problem: dev.is_problem,
         status_label: if dev.is_problem {
             t(lang, "Action needed", "Потрібна дія", "Требуется действие").into()
         } else {
-            "".into()
+            t(lang, "Working", "Працює", "Работает").into()
         },
         has_id: !dev.hardware_ids.is_empty(),
     }
@@ -2412,26 +2824,115 @@ fn driver_error_text(lang: i32, st: &AppState) -> String {
 
 fn apply_drivers_view(ui: &AppWindow, st: &AppState) {
     let lang = st.lang;
+    ui.set_driver_tab(st.driver_tab);
     ui.set_driver_subtitle(driver_subtitle(&st.platform, lang).into());
     ui.set_driver_placeholder(driver_placeholder(&st.platform, lang).into());
     ui.set_driver_devices_loading(st.driver_devices_loading);
     let needle = st.driver_device_filter.trim().to_lowercase();
+    let class_filter = st.driver_class_filter.as_str();
     let unknown: Vec<DeviceData> = st
         .driver_devices
         .iter()
-        .filter(|dev| dev.is_problem)
-        .map(|dev| device_data(dev, lang))
+        .enumerate()
+        .filter(|(_, dev)| dev.is_problem)
+        .map(|(index, dev)| device_data(dev, index, lang))
         .collect();
     let filtered: Vec<DeviceData> = st
         .driver_devices
         .iter()
-        .filter(|dev| device_matches(dev, &needle))
-        .map(|dev| device_data(dev, lang))
+        .enumerate()
+        .filter(|(_, dev)| device_matches(dev, &needle))
+        .filter(|(_, dev)| class_filter == "all" || device_class_key(&dev.class) == class_filter)
+        .map(|(index, dev)| device_data(dev, index, lang))
         .collect();
+    let filtered_indices: Vec<usize> = filtered.iter().map(|data| data.index as usize).collect();
     ui.set_driver_unknown_count(unknown.len() as i32);
     ui.set_driver_device_count(st.driver_devices.len() as i32);
     ui.set_driver_unknown(ModelRc::new(VecModel::from(unknown)));
     ui.set_driver_devices(ModelRc::new(VecModel::from(filtered)));
+
+    // Category chips with counts (all / display / audio / network / storage /
+    // input / other). Counts respect the text filter but not the class filter.
+    let text_filtered: Vec<&DeviceItem> = st
+        .driver_devices
+        .iter()
+        .filter(|dev| device_matches(dev, &needle))
+        .collect();
+    let mut chips = vec![SourceChipData {
+        key: "all".into(),
+        label: t(lang, "All", "Усі", "Все").into(),
+        count: text_filtered.len() as i32,
+        active: class_filter == "all",
+    }];
+    for (key, en, uk, ru) in [
+        ("display", "Display", "Дисплей", "Дисплей"),
+        ("audio", "Audio", "Аудіо", "Аудио"),
+        ("network", "Network", "Мережа", "Сеть"),
+        ("storage", "Storage", "Сховище", "Хранилище"),
+        ("input", "Input", "Ввід", "Ввод"),
+        ("other", "Other", "Інші", "Другие"),
+    ] {
+        let count = text_filtered
+            .iter()
+            .filter(|dev| device_class_key(&dev.class) == key)
+            .count() as i32;
+        chips.push(SourceChipData {
+            key: key.into(),
+            label: t(lang, en, uk, ru).into(),
+            count,
+            active: class_filter == key,
+        });
+    }
+    ui.set_driver_class_chips(ModelRc::new(VecModel::from(chips)));
+
+    // Detail panel for the selected device. When nothing is selected, show
+    // the first visible device so the panel is never empty.
+    let visible_indices: Vec<usize> = if st.driver_tab == 1 {
+        st.driver_devices
+            .iter()
+            .enumerate()
+            .filter(|(_, dev)| dev.is_problem)
+            .map(|(index, _)| index)
+            .collect()
+    } else if st.driver_tab == 2 {
+        filtered_indices
+    } else {
+        Vec::new()
+    };
+    let selected_index = st
+        .driver_selected_device
+        .filter(|index| visible_indices.contains(index))
+        .or_else(|| visible_indices.first().copied());
+    if let Some(index) = selected_index {
+        let dev = &st.driver_devices[index];
+        let data = device_data(dev, index, lang);
+        ui.set_driver_has_selection(true);
+        ui.set_driver_detail_name(data.name);
+        ui.set_driver_detail_class(data.class_label);
+        ui.set_driver_detail_class_tone(data.class_tone);
+        ui.set_driver_detail_manufacturer(data.manufacturer);
+        ui.set_driver_detail_status(data.status_label);
+        ui.set_driver_detail_problem(dev.is_problem);
+        ui.set_driver_detail_version(data.driver_version);
+        ui.set_driver_detail_has_version(data.has_driver_version);
+        ui.set_driver_detail_ids(data.all_ids);
+        ui.set_driver_detail_hardware_id(data.hardware_id);
+        ui.set_driver_detail_has_id(data.has_id);
+    } else {
+        ui.set_driver_has_selection(false);
+        ui.set_driver_detail_name("".into());
+        ui.set_driver_detail_class("".into());
+        ui.set_driver_detail_class_tone(5);
+        ui.set_driver_detail_manufacturer("".into());
+        ui.set_driver_detail_status("".into());
+        ui.set_driver_detail_problem(false);
+        ui.set_driver_detail_version("".into());
+        ui.set_driver_detail_has_version(false);
+        ui.set_driver_detail_ids("".into());
+        ui.set_driver_detail_hardware_id("".into());
+        ui.set_driver_detail_has_id(false);
+    }
+
     ui.set_driver_searching(st.driver_searching);
     ui.set_driver_error(driver_error_text(lang, st).into());
     ui.set_driver_searched_id(st.driver_searched_id.clone().into());
@@ -2530,6 +3031,7 @@ fn updates_found_label(count: usize, lang: i32) -> String {
 }
 
 fn update_data(update: &SoftwareUpdate) -> UpdateData {
+    let command = update.update_command.clone().unwrap_or_default();
     UpdateData {
         name: update.name.clone().into(),
         id: update.id.clone().into(),
@@ -2537,8 +3039,200 @@ fn update_data(update: &SoftwareUpdate) -> UpdateData {
         available_version: update.available_version.clone().into(),
         source: update.source.clone().into(),
         source_level: source_level(&update.source),
-        command: update.update_command.clone().unwrap_or_default().into(),
+        needs_root: lumen_core::updates::command_needs_root(&command),
+        has_command: !command.trim().is_empty(),
+        command: command.into(),
     }
+}
+
+/// Push the in-app update-run dialog state (ADR-016). The administrator
+/// password is never part of `AppState`; only whether one is needed is shown.
+fn apply_updates_install_dialog(ui: &AppWindow, st: &AppState) {
+    let lang = st.lang;
+    let total = st.updates_install_total;
+    let progress = if total == 0 {
+        0.0
+    } else if st.updates_install_finished {
+        if st.updates_install_success {
+            1.0
+        } else {
+            st.updates_install_done as f32 / total as f32
+        }
+    } else if st.updates_install_running {
+        (st.updates_install_done as f32 + 0.5) / total as f32
+    } else {
+        0.0
+    };
+    let title = match lang {
+        1 => format!("Оновлення ({total})"),
+        2 => format!("Обновление ({total})"),
+        _ => format!("Updating ({total})"),
+    };
+    ui.set_updates_install_open(st.updates_install_open);
+    ui.set_updates_install_running(st.updates_install_running);
+    ui.set_updates_install_done(st.updates_install_done as i32);
+    ui.set_updates_install_total(total as i32);
+    ui.set_updates_install_progress(progress.clamp(0.0, 1.0));
+    ui.set_updates_install_progress_label(
+        format!("{} / {}", st.updates_install_done, total).into(),
+    );
+    ui.set_updates_install_title(title.into());
+    ui.set_updates_install_current(st.updates_install_current.clone().into());
+    ui.set_updates_install_log(st.updates_install_log.join("\n").into());
+    ui.set_updates_install_error(st.updates_install_error.clone().into());
+    ui.set_updates_install_finished(st.updates_install_finished);
+    ui.set_updates_install_success(st.updates_install_success);
+    ui.set_updates_install_needs_password(
+        st.updates_pending
+            .iter()
+            .any(|(_, command)| lumen_core::updates::command_needs_root(command)),
+    );
+}
+
+fn open_updates_install(ui: &AppWindow, state: &SharedState, pending: Vec<(String, String)>) {
+    if pending.is_empty() {
+        return;
+    }
+    let mut st = state.lock().unwrap();
+    if st.updates_install_running {
+        return;
+    }
+    st.updates_pending = pending;
+    st.updates_install_open = true;
+    st.updates_install_running = false;
+    st.updates_install_done = 0;
+    st.updates_install_total = st.updates_pending.len();
+    st.updates_install_current = st
+        .updates_pending
+        .first()
+        .map(|(name, _)| name.clone())
+        .unwrap_or_default();
+    st.updates_install_log.clear();
+    st.updates_install_error.clear();
+    st.updates_install_finished = false;
+    st.updates_install_success = false;
+    apply_updates_install_dialog(ui, &st);
+}
+
+fn confirm_updates_install(ui: &AppWindow, state: &SharedState, password: String) {
+    let (pending, rt, lang) = {
+        let mut st = state.lock().unwrap();
+        if st.updates_install_running || st.updates_pending.is_empty() {
+            return;
+        }
+        let needs_root = st
+            .updates_pending
+            .iter()
+            .any(|(_, command)| lumen_core::updates::command_needs_root(command));
+        if needs_root && password.is_empty() {
+            st.updates_install_error = t(
+                st.lang,
+                "Enter the administrator password to continue.",
+                "Введіть пароль адміністратора, щоб продовжити.",
+                "Введите пароль администратора, чтобы продолжить.",
+            )
+            .to_string();
+            apply_updates_install_dialog(ui, &st);
+            return;
+        }
+        st.updates_install_running = true;
+        st.updates_install_error.clear();
+        st.updates_install_finished = false;
+        st.updates_install_success = false;
+        st.updates_install_done = 0;
+        st.updates_install_total = st.updates_pending.len();
+        st.updates_install_log.clear();
+        st.updates_install_current = st
+            .updates_pending
+            .first()
+            .map(|(name, _)| name.clone())
+            .unwrap_or_default();
+        apply_updates_install_dialog(ui, &st);
+        (st.updates_pending.clone(), st.rt.clone(), st.lang)
+    };
+    let ui_weak = ui.as_weak();
+    let shared = state.clone();
+    rt.spawn(async move {
+        let mut failure: Option<String> = None;
+        for (index, (name, command)) in pending.iter().enumerate() {
+            {
+                let ui2 = ui_weak.clone();
+                let state2 = shared.clone();
+                let name = name.clone();
+                let command = command.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = ui2.upgrade() else { return };
+                    let mut st = state2.lock().unwrap();
+                    st.updates_install_current = name;
+                    st.updates_install_log.push(format!("$ {command}"));
+                    apply_updates_install_dialog(&ui, &st);
+                });
+            }
+            let needs_root = lumen_core::updates::command_needs_root(command);
+            let result = lumen_core::updates::run_update_command(
+                command,
+                if needs_root { Some(password.as_str()) } else { None },
+                &mut |line| {
+                    let ui2 = ui_weak.clone();
+                    let state2 = shared.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        let Some(ui) = ui2.upgrade() else { return };
+                        let mut st = state2.lock().unwrap();
+                        st.updates_install_log.push(line);
+                        if st.updates_install_log.len() > 600 {
+                            let overflow = st.updates_install_log.len() - 600;
+                            st.updates_install_log.drain(0..overflow);
+                        }
+                        apply_updates_install_dialog(&ui, &st);
+                    });
+                },
+            )
+            .await;
+            match result {
+                Ok(()) => {
+                    let ui2 = ui_weak.clone();
+                    let state2 = shared.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        let Some(ui) = ui2.upgrade() else { return };
+                        let mut st = state2.lock().unwrap();
+                        st.updates_install_done = index + 1;
+                        apply_updates_install_dialog(&ui, &st);
+                    });
+                }
+                Err(error) => {
+                    failure = Some(format!("{name}: {error}"));
+                    break;
+                }
+            }
+        }
+        // `password` is dropped here with the task and was never stored.
+        drop(password);
+        {
+            let ui2 = ui_weak.clone();
+            let state2 = shared.clone();
+            let failure = failure.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(ui) = ui2.upgrade() else { return };
+                let mut st = state2.lock().unwrap();
+                st.updates_install_running = false;
+                st.updates_install_finished = true;
+                st.updates_install_success = failure.is_none();
+                if let Some(error) = failure {
+                    st.updates_install_log.push(format!("✗ {error}"));
+                    st.updates_install_error = error;
+                } else {
+                    let message = match lang {
+                        1 => "Усі оновлення встановлено.".to_string(),
+                        2 => "Все обновления установлены.".to_string(),
+                        _ => "All updates were installed.".to_string(),
+                    };
+                    st.updates_install_log.push(format!("✓ {message}"));
+                }
+                apply_updates_install_dialog(&ui, &st);
+            });
+        }
+        refresh_updates(ui_weak, shared);
+    });
 }
 
 fn update_matches(update: &SoftwareUpdate, needle: &str) -> bool {
@@ -2586,9 +3280,17 @@ fn apply_updates_view(ui: &AppWindow, st: &AppState) {
     ui.set_updates(ModelRc::new(VecModel::from(visible)));
 }
 
+fn app_key(app: &InstalledApp) -> String {
+    if app.id.trim().is_empty() {
+        app.name.clone()
+    } else {
+        app.id.clone()
+    }
+}
+
 fn inventory_filtered<'a>(result: &'a InventoryResult, st: &AppState) -> Vec<&'a InstalledApp> {
     let needle = st.inventory_filter.trim().to_lowercase();
-    result
+    let mut apps: Vec<&InstalledApp> = result
         .apps
         .iter()
         .filter(|app| {
@@ -2609,7 +3311,33 @@ fn inventory_filtered<'a>(result: &'a InventoryResult, st: &AppState) -> Vec<&'a
             .iter()
             .any(|value| value.to_lowercase().contains(&needle))
         })
-        .collect()
+        .collect();
+    match st.inventory_sort {
+        1 => apps.sort_by(|a, b| {
+            b.name
+                .to_lowercase()
+                .cmp(&a.name.to_lowercase())
+                .then_with(|| app_key(a).cmp(&app_key(b)))
+        }),
+        2 => apps.sort_by(|a, b| {
+            a.source
+                .to_lowercase()
+                .cmp(&b.source.to_lowercase())
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        }),
+        3 => apps.sort_by(|a, b| {
+            b.version
+                .cmp(&a.version)
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        }),
+        _ => apps.sort_by(|a, b| {
+            a.name
+                .to_lowercase()
+                .cmp(&b.name.to_lowercase())
+                .then_with(|| app_key(a).cmp(&app_key(b)))
+        }),
+    }
+    apps
 }
 
 fn installed_detail(app: &InstalledApp) -> String {
@@ -2626,13 +3354,19 @@ fn installed_detail(app: &InstalledApp) -> String {
     parts.join(" · ")
 }
 
-fn installed_data(app: &InstalledApp) -> InstalledData {
+fn installed_data(app: &InstalledApp, selected_key: Option<&str>) -> InstalledData {
+    let location = app.install_location.clone().unwrap_or_default();
     InstalledData {
         name: app.name.clone().into(),
+        id: app.id.clone().into(),
         version: app.version.clone().into(),
         source: app.source.clone().into(),
         source_level: source_level(&app.source),
         detail: installed_detail(app).into(),
+        publisher: app.publisher.clone().unwrap_or_default().into(),
+        location: location.clone().into(),
+        has_location: !location.trim().is_empty(),
+        is_selected: selected_key == Some(app_key(app).as_str()),
     }
 }
 
@@ -2651,14 +3385,33 @@ fn apply_inventory_view(ui: &AppWindow, st: &AppState) {
         ui.set_installed_has_more(false);
         ui.set_installed_apps(ModelRc::new(VecModel::from(Vec::<InstalledData>::new())));
         ui.set_installed_chips(ModelRc::new(VecModel::from(Vec::<SourceChipData>::new())));
+        ui.set_installed_sort(st.inventory_sort);
+        ui.set_installed_has_selection(false);
         return;
     };
     let filtered = inventory_filtered(result, st);
     let visible_count = st.inventory_visible.min(filtered.len());
+    // Keep the selected app in the detail panel; default to the first visible.
+    let selected_key = st
+        .inventory_selected
+        .as_deref()
+        .filter(|key| filtered.iter().any(|app| app_key(app) == *key))
+        .map(str::to_string)
+        .or_else(|| filtered.first().map(|app| app_key(app)));
     let apps: Vec<InstalledData> = filtered[..visible_count]
         .iter()
-        .map(|app| installed_data(app))
+        .map(|app| installed_data(app, selected_key.as_deref()))
         .collect();
+    let selected_app = selected_key
+        .as_deref()
+        .and_then(|key| filtered.iter().find(|app| app_key(app) == key).copied());
+    ui.set_installed_sort(st.inventory_sort);
+    if let Some(app) = selected_app {
+        ui.set_installed_detail(installed_data(app, Some(app_key(app).as_str())));
+        ui.set_installed_has_selection(true);
+    } else {
+        ui.set_installed_has_selection(false);
+    }
     let mut counts: std::collections::BTreeMap<String, i32> = std::collections::BTreeMap::new();
     for app in &result.apps {
         *counts.entry(app.source.clone()).or_insert(0) += 1;
@@ -2936,7 +3689,7 @@ fn refresh_inventory(ui_weak: slint::Weak<AppWindow>, state: SharedState) {
             let mut st = state.lock().unwrap();
             st.inventory_loading = false;
             st.inventory_source = "all".to_string();
-            st.inventory_visible = 100;
+            st.inventory_visible = 250;
             st.inventory = Some(result);
             if let Some(ui) = ui_weak.upgrade() {
                 apply_inventory_view(&ui, &st);
@@ -3702,6 +4455,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pending_toast: None,
         selected_download: None,
         selected_torrent: None,
+        icon_dir: data_dir().join("icons"),
+        icon_cache: Default::default(),
+        icons_requested: Default::default(),
         platform,
         driver_tab: 0,
         driver_query: String::new(),
@@ -3710,6 +4466,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         driver_devices_loaded: false,
         driver_devices_loading: false,
         driver_device_filter: String::new(),
+        driver_class_filter: "all".to_string(),
+        driver_selected_device: None,
         driver_results: Vec::new(),
         driver_searched_id: String::new(),
         driver_searching: false,
@@ -3727,12 +4485,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         updates_loading: false,
         updates_error: String::new(),
         updates_filter: String::new(),
+        updates_install_open: false,
+        updates_install_running: false,
+        updates_install_done: 0,
+        updates_install_total: 0,
+        updates_install_current: String::new(),
+        updates_install_log: Vec::new(),
+        updates_install_error: String::new(),
+        updates_install_finished: false,
+        updates_install_success: false,
+        updates_pending: Vec::new(),
         inventory: None,
         inventory_loading: false,
         inventory_error: String::new(),
         inventory_filter: String::new(),
         inventory_source: "all".to_string(),
-        inventory_visible: 100,
+        inventory_visible: 250,
+        inventory_sort: 0,
+        inventory_selected: None,
         history: Vec::new(),
         history_loaded: false,
         history_loading: false,
@@ -3767,6 +4537,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         apply_history_view(&app, &st);
         apply_settings_view(&app, &st);
         apply_update_dialog(&app, &st);
+        apply_updates_install_dialog(&app, &st);
     }
 
     // QA/screenshot helpers; normal launches use the persisted/default state.
@@ -3778,6 +4549,41 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::var("LUMEN_DIALOG").is_ok_and(|v| v == "1") {
         app.set_dialog_rendered(true);
         app.set_dialog_open(true);
+    }
+    if let Ok(tab) = std::env::var("LUMEN_QA_DRIVER_TAB") {
+        if let Ok(tab) = tab.parse::<i32>() {
+            let mut st = state.lock().unwrap();
+            st.driver_tab = tab.clamp(0, 2);
+            apply_drivers_view(&app, &st);
+        }
+    }
+    if std::env::var("LUMEN_QA_UPDATES_INSTALL").is_ok_and(|v| v == "1") {
+        let app_weak = app.as_weak();
+        let shared = state.clone();
+        slint::Timer::single_shot(std::time::Duration::from_secs(4), move || {
+            let Some(ui) = app_weak.upgrade() else { return };
+            let pending: Vec<(String, String)> = {
+                let st = shared.lock().unwrap();
+                st.updates
+                    .as_ref()
+                    .map(|result| {
+                        result
+                            .updates
+                            .iter()
+                            .filter_map(|update| {
+                                let command = update.update_command.clone()?;
+                                if command.trim().is_empty() {
+                                    None
+                                } else {
+                                    Some((update.name.clone(), command))
+                                }
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            };
+            open_updates_install(&ui, &shared, pending);
+        });
     }
 
     let _ = slint::set_xdg_app_id("lumen");
@@ -4029,21 +4835,61 @@ mod tests {
     }
 
     #[test]
+    fn source_kind_uses_trust_and_provider() {
+        let official = SourceOption {
+            trust: TrustLevel::Official,
+            source: "GitHub".into(),
+            url: "https://github.com/mozilla/firefox/releases".into(),
+            ..source("https://github.com/mozilla/firefox/releases", "GitHub", None)
+        };
+        assert_eq!(source_kind(&official), 0);
+        let web = SourceOption {
+            trust: TrustLevel::Community,
+            ..source("https://example.com/app.exe", "Web", None)
+        };
+        assert_eq!(source_kind(&web), 1);
+        let torrent = SourceOption {
+            trust: TrustLevel::Community,
+            ..source("magnet:?xt=urn:btih:abc", "Torrent", None)
+        };
+        assert_eq!(source_kind(&torrent), 2);
+        let manager = SourceOption {
+            trust: TrustLevel::Verified,
+            ..source("https://flathub.org/apps/x", "Flathub", None)
+        };
+        assert_eq!(source_kind(&manager), 3);
+        assert!(source_explanation(&official, 0).contains("Official source"));
+    }
+
+    #[test]
+    fn device_class_keys_group_devices() {
+        assert_eq!(device_class_key("Display controller"), "display");
+        assert_eq!(device_class_key("Audio device"), "audio");
+        assert_eq!(device_class_key("Network controller"), "network");
+        assert_eq!(device_class_key("USB controller"), "storage");
+        assert_eq!(device_class_key("HID Keyboard Device"), "input");
+        assert_eq!(device_class_key("PCI bridge"), "other");
+    }
+
+    #[test]
     fn device_and_driver_models_localize() {
         let dev = device_fixture("GeForce RTX", &["PCI\\VEN_10DE&DEV_1F95"], true);
         assert!(device_matches(&dev, "geforce"));
         assert!(device_matches(&dev, "display"));
         assert!(device_matches(&dev, "10de"));
         assert!(!device_matches(&dev, "intel"));
-        let problem = device_data(&dev, 1);
+        let problem = device_data(&dev, 1, 1);
         assert!(problem.is_problem);
+        assert_eq!(problem.index, 1);
+        assert_eq!(problem.class_tone, 0);
         assert_eq!(problem.status_label.as_str(), "Потрібна дія");
         assert_eq!(problem.hardware_id.as_str(), "PCI\\VEN_10DE&DEV_1F95");
         let no_id = device_fixture("Unknown", &[], false);
-        let data = device_data(&no_id, 0);
+        let data = device_data(&no_id, 0, 0);
         assert!(!data.has_id);
         assert_eq!(data.hardware_id.as_str(), "No ID");
-        assert_eq!(data.status_label.as_str(), "");
+        assert_eq!(data.status_label.as_str(), "Working");
+        assert!(!data.has_driver_version);
 
         let linux = platform(Platform::Linux, "Linux");
         let drv = driver_fixture("NVIDIA", &["https://cdn.example/nvidia.pkg.tar.zst"]);

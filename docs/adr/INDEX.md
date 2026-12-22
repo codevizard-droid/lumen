@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Living index — 8 approved, 3 proposed, 4 superseded |
-| **Last updated** | 2026-12-21 |
+| **Status** | Living index — 9 approved, 3 proposed, 4 superseded |
+| **Last updated** | 2026-12-22 |
 | **Owner** | Lumen project owner |
-| **Next available number** | `ADR-016` |
+| **Next available number** | `ADR-017` |
 | **Companion documents** | [PROJECT_VISION.md](../PROJECT_VISION.md), [ROADMAP.md](../ROADMAP.md) |
 
 > An ADR is the project's memory. It records **why** an important architectural
@@ -124,8 +124,9 @@ irreversible choice.
 | [ADR-013](ADR-013-linux-driver-source.md) | Platform-specific driver sources; Linux uses distribution packages | APPROVED | Retrospective | 2026-12-16 | 004, 008, 014 |
 | [ADR-014](ADR-014-privileged-driver-install.md) | Privileged driver installation from the driver centre | APPROVED | Retrospective | 2026-12-16 | 009, 013 |
 | [ADR-015](ADR-015-native-rust-gui.md) | Native Rust GUI toolkit: replace Tauri WebView/React with Slint | APPROVED | Prospective | 2026-12-20 | 001, 011, 012 |
+| [ADR-016](ADR-016-privileged-software-updates.md) | Privileged software updates from the app (password per operation, never stored) | APPROVED | Prospective | 2026-12-22 | 012, 014 |
 
-**Summary:** 8 approved, 3 proposed, 0 rejected, 4 superseded. ADR-002 (browser
+**Summary:** 9 approved, 3 proposed, 0 rejected, 4 superseded. ADR-002 (browser
 handoff for web pages) was removed by owner decision on 2026-11-26.
 
 ---
@@ -144,6 +145,7 @@ Use this map to find the relevant record before proposing a change.
 | Downloads | HTTP(S) streaming with `.part` resume, queue/retry, plus embedded BitTorrent via `librqbit` (`torrent.rs`); Windows MSI removed | 010 (supersedes 006) |
 | Licensing | GNU AGPL-3.0-or-later (`LICENSE`, `NOTICE`, `Cargo.toml`) | 011 (supersedes 007) |
 | Auto-update | Native `lumen-core::updater` + Minisign signatures, `latest.json` (same key/format as 0.1.6); private repo gives 404 until public or mirrored | 012 |
+| Software updates | Package-manager updates run in-app; sudo password asked per operation and never stored | 016 |
 | Drivers | Platform-specific sources: Microsoft Update Catalog on Windows; distribution packages on Linux; confirmed privileged install on Linux | 013, 014 |
 
 ---
@@ -170,7 +172,7 @@ lie. They are **not** permission to start coding before the documentation gate.
 
 ## 7. Decision queue (not yet numbered)
 
-The next ADR number is `ADR-016`. These topics need an ADR, but only when the
+The next ADR number is `ADR-017`. These topics need an ADR, but only when the
 roadmap reaches them. Do not reserve numbers in advance.
 
 | Topic | Needed before | Notes |

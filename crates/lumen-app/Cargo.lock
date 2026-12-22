@@ -4016,6 +4016,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "hex 0.4.3",
+ "image",
  "librqbit",
  "minisign-verify",
  "quick-xml 0.42.0",

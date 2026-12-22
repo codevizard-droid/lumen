@@ -1,13 +1,17 @@
 //! Third-party software update detection.
 //!
 //! Lumen asks the platform's own package managers which installed packages
-//! have newer versions available. Nothing is installed or upgraded from here;
-//! the result is a read-only report shown in the Updates panel.
+//! have newer versions available and can execute the resulting update
+//! commands in-app (ADR-016). Update detection is read-only; execution happens
+//! only after the user confirms and, when needed, enters the administrator
+//! password for that single operation.
 
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::process::Stdio;
 use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::sync::mpsc;
 
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -428,6 +432,178 @@ fn sort_and_dedupe(result: &mut UpdateCheckResult) {
     result.sources_checked.dedup();
 }
 
+/// A parsed update command ready to be spawned without a shell.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpdateCommandSpec {
+    pub program: String,
+    pub args: Vec<String>,
+    pub needs_root: bool,
+}
+
+/// True when the command must run through `sudo` (and therefore needs the
+/// administrator password for this operation).
+pub fn command_needs_root(command: &str) -> bool {
+    command.trim().split_whitespace().next() == Some("sudo")
+}
+
+fn noninteractive_args(program: &str, args: &mut Vec<String>) {
+    let base = program.rsplit('/').next().unwrap_or(program);
+    match base {
+        "pacman" | "yay" | "paru" => {
+            if !args.iter().any(|arg| arg == "--noconfirm") {
+                args.insert(0, "--noconfirm".to_string());
+            }
+        }
+        "apt" | "apt-get" => {
+            if !args.iter().any(|arg| arg == "-y" || arg == "--yes") {
+                args.insert(0, "-y".to_string());
+            }
+        }
+        "dnf" => {
+            if !args.iter().any(|arg| arg == "-y" || arg == "--assumeyes") {
+                args.insert(0, "-y".to_string());
+            }
+        }
+        "zypper" => {
+            if !args.iter().any(|arg| arg == "--non-interactive") {
+                args.insert(0, "--non-interactive".to_string());
+            }
+        }
+        "flatpak" => {
+            if !args.iter().any(|arg| arg == "-y" || arg == "--assumeyes") {
+                args.insert(0, "-y".to_string());
+            }
+        }
+        "winget" => {
+            for flag in ["--silent", "--accept-package-agreements", "--accept-source-agreements"] {
+                if !args.iter().any(|arg| arg == flag) {
+                    args.push(flag.to_string());
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Split a generated update command into argv and add non-interactive flags so
+/// package managers never wait for confirmation on stdin.
+pub fn update_command_spec(command: &str) -> Option<UpdateCommandSpec> {
+    let tokens: Vec<&str> = command.split_whitespace().collect();
+    let (needs_root, rest) = if tokens.first() == Some(&"sudo") {
+        (true, tokens.get(1..).unwrap_or(&[]))
+    } else {
+        (false, tokens.as_slice())
+    };
+    let program = rest.first()?.to_string();
+    let mut args: Vec<String> = rest[1..].iter().map(|arg| arg.to_string()).collect();
+    noninteractive_args(&program, &mut args);
+    Some(UpdateCommandSpec {
+        program,
+        args,
+        needs_root,
+    })
+}
+
+/// Run one update command. When it needs root, the password is written to
+/// `sudo -S`'s stdin and never stored or logged. Output lines from stdout and
+/// stderr are passed to `on_line` as they arrive.
+pub async fn run_update_command<F: FnMut(String) + Send>(
+    command: &str,
+    sudo_password: Option<&str>,
+    on_line: &mut F,
+) -> Result<(), String> {
+    let spec = update_command_spec(command).ok_or_else(|| "empty update command".to_string())?;
+    let mut cmd = if spec.needs_root {
+        let Some(password) = sudo_password.filter(|password| !password.is_empty()) else {
+            return Err("administrator password is required".to_string());
+        };
+        if password.contains(['\n', '\r']) {
+            return Err("administrator password contains an invalid line break".to_string());
+        }
+        let mut cmd = tokio::process::Command::new("sudo");
+        cmd.arg("-S")
+            .arg("-p")
+            .arg("")
+            .arg(&spec.program)
+            .args(&spec.args);
+        cmd
+    } else {
+        let mut cmd = tokio::process::Command::new(&spec.program);
+        cmd.args(&spec.args);
+        cmd
+    };
+    cmd.stdin(if spec.needs_root {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    })
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .kill_on_drop(true);
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|error| format!("could not start {}: {error}", spec.program))?;
+    if spec.needs_root {
+        if let Some(mut stdin) = child.stdin.take() {
+            let password = sudo_password.unwrap_or_default();
+            if let Err(error) = async {
+                stdin.write_all(password.as_bytes()).await?;
+                stdin.write_all(b"\n").await?;
+                stdin.shutdown().await
+            }
+            .await
+            {
+                return Err(format!("could not pass password to sudo: {error}"));
+            }
+        }
+    }
+
+    let (tx, mut rx) = mpsc::unbounded_channel::<String>();
+    if let Some(stdout) = child.stdout.take() {
+        let tx = tx.clone();
+        tokio::spawn(async move {
+            let mut lines = BufReader::new(stdout).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+    }
+    if let Some(stderr) = child.stderr.take() {
+        let tx = tx.clone();
+        tokio::spawn(async move {
+            let mut lines = BufReader::new(stderr).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+    }
+    drop(tx);
+    while let Some(line) = rx.recv().await {
+        let clean = line.trim_end_matches('\r').to_string();
+        if !clean.trim().is_empty() {
+            on_line(clean);
+        }
+    }
+    let status = child
+        .wait()
+        .await
+        .map_err(|error| format!("could not wait for {}: {error}", spec.program))?;
+    if status.success() {
+        Ok(())
+    } else {
+        let code = status
+            .code()
+            .map(|code| code.to_string())
+            .unwrap_or_else(|| "signal".to_string());
+        Err(format!("{} exited with {code}", spec.program))
+    }
+}
+
 #[cfg(target_os = "linux")]
 async fn check_linux() -> UpdateCheckResult {
     let mut result = UpdateCheckResult::default();
@@ -808,5 +984,44 @@ Mozilla Firefox              Mozilla.Firefox    162.0     163.0     winget
             result.warnings
         );
         assert!(result.installed_count > 0 || !result.sources_checked.is_empty());
+    }
+
+    #[test]
+    fn update_commands_split_into_noninteractive_argv() {
+        assert!(command_needs_root("sudo pacman -S vlc"));
+        assert!(!command_needs_root("flatpak update org.videolan.VLC"));
+        let spec = update_command_spec("sudo pacman -S vlc").unwrap();
+        assert!(spec.needs_root);
+        assert_eq!(spec.program, "pacman");
+        assert_eq!(spec.args, vec!["--noconfirm", "-S", "vlc"]);
+        let apt = update_command_spec("sudo apt install --only-upgrade vlc").unwrap();
+        assert_eq!(apt.args, vec!["-y", "install", "--only-upgrade", "vlc"]);
+        let zypper = update_command_spec("sudo zypper update vlc").unwrap();
+        assert_eq!(zypper.args[0], "--non-interactive");
+        let flatpak = update_command_spec("flatpak update org.videolan.VLC").unwrap();
+        assert!(!flatpak.needs_root);
+        assert_eq!(flatpak.args, vec!["-y", "update", "org.videolan.VLC"]);
+        let winget = update_command_spec("winget upgrade VideoLAN.VLC").unwrap();
+        assert!(winget.args.contains(&"--silent".to_string()));
+        assert!(update_command_spec("   ").is_none());
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn runs_command_and_streams_output_lines() {
+        let mut lines = Vec::new();
+        run_update_command("echo update-line", None, &mut |line| lines.push(line))
+            .await
+            .unwrap();
+        assert_eq!(lines, vec!["update-line".to_string()]);
+        let mut ignored = Vec::new();
+        assert!(run_update_command("false", None, &mut |line| ignored.push(line))
+            .await
+            .is_err());
+        let mut rejected = Vec::new();
+        let err = run_update_command("sudo true", None, &mut |line| rejected.push(line))
+            .await
+            .unwrap_err();
+        assert!(err.contains("password"));
     }
 }
