@@ -198,16 +198,16 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           ARTIFACTS_DIR: artifacts
           UPDATE_NOTES: |
-            Lumen 0.1.8 — нативний Rust + Slint із оновленим інтерфейсом.
-            Пошук із справжніми іконками сайтів (кеш favicon), кольоровими
-            бейджами категорій і зрозумілими джерелами; компактні таблиці з
-            панелями деталей у «Встановлених» і «Драйверах»; оновлення програм
-            прямо в застосунку з паролем адміністратора на кожен запуск (не
-            зберігається й не пише в журнал), прогресом, згортуваним журналом і
-            зупинкою на першій помилці; багатша палітра з акцентами розділів.
-            Ліцензування зміцнено: повний текст AGPL-3.0, NOTICE, TRADEMARK.md,
-            THIRD_PARTY_NOTICES.md і licenses/ у релізах. Той самий ключ Minisign
-            і latest.json, тому 0.1.7 оновлюється до 0.1.8 звичайним шляхом.
+            Lumen 0.1.9 — розширене покриття пошуку й завантажень.
+            Додано декларативні рецепти сайтів із підписаним Minisign каталогом,
+            провайдери GitLab, Codeberg, AUR, Homebrew Cask, AppImageHub,
+            резервний веб-пошук DuckDuckGo → SearXNG → Bing RSS, RSS/Atom,
+            нативний Rust-екстрактор файлів зі сторінок, категорію «Ігри»,
+            опційні yt-dlp/gallery-dl зі шляхами в Налаштуваннях і кнопкою
+            встановлення yt-dlp (SHA-256), плейлисти, багатопотокові
+            Range-завантаження, кнопку швидкого завантаження на плитці та
+            бейджі платформ. Той самий ключ Minisign і latest.json, тому
+            0.1.8 оновлюється до 0.1.9 звичайним шляхом.
         run: python3 scripts/generate-latest-json.py
 
       - name: Generate checksums
@@ -256,8 +256,15 @@ jobs:
             - Джерела всередині плитки: **Official → Verified → Community**
             - Офіційний каталог для популярних програм (Chrome, Firefox,
               Telegram Desktop, 7-Zip)
-            - 17 провайдерів пошуку, зокрема Winget, Flathub, Softpedia,
-              SourceForge, PyPI, npm, crates.io, Snapcraft, Microsoft Store
+            - **Нативний екстрактор файлів зі сторінок** і **резервний веб-пошук**
+              (DuckDuckGo → SearXNG → Bing RSS), RSS/Atom, категорія «Ігри»
+            - **Опційні yt-dlp і gallery-dl**: шляхи й статус у Налаштуваннях,
+              встановлення yt-dlp з перевіркою SHA-256, плейлисти
+            - **Багатопотокові Range-завантаження** (4–8 з'єднань для файлів
+              ≥4 МБ), кнопка швидкого завантаження на плитці та бейджі платформ
+            - 23 провайдери пошуку, зокрема GitLab, Codeberg, AUR, Homebrew Cask,
+              AppImageHub, Winget, Flathub, Softpedia, SourceForge, PyPI, npm,
+              crates.io, Snapcraft, Microsoft Store, плюс рецепти сайтів
             - **Пошук зі справжніми іконками**: favicon сайту з локальним кешем
               (за відсутності — кольоровий гліф категорії), бейджі категорії,
               типу й довіри, джерело з хостом, розмір, рейтинг і опис; діалог
@@ -301,8 +308,8 @@ jobs:
 
             | Платформа | Файли |
             | --- | --- |
-            | Windows 10/11 (x64) | `Lumen_0.1.8_x64-setup.exe` (NSIS) |
-            | Linux (x86_64) | `Lumen_v0.1.8_linux_x86_64.tar.gz` (бінарник + скрипти), `Lumen_0.1.8_amd64.AppImage`, `lumen-linux-x86_64` |
+            | Windows 10/11 (x64) | `Lumen_0.1.9_x64-setup.exe` (NSIS) |
+            | Linux (x86_64) | `Lumen_v0.1.9_linux_x86_64.tar.gz` (бінарник + скрипти), `Lumen_0.1.9_amd64.AppImage`, `lumen-linux-x86_64` |
 
             `tar.gz` — повний набір без AppImage: автономний бінарник `lumen`,
             `install.sh`, `uninstall.sh`, `README.txt`, `lumen.svg`, а також
@@ -320,13 +327,13 @@ jobs:
             - **Windows:** запустіть `setup.exe` (не потребує прав адміністратора).
             - **Linux (Arch та інші):**
               ```bash
-              tar -xzf Lumen_v0.1.8_linux_x86_64.tar.gz
+              tar -xzf Lumen_v0.1.9_linux_x86_64.tar.gz
               ./install.sh     # бінарник у ~/.local/bin, пункт меню, іконка
               ```
 
             Портативний варіант через AppImage:
               ```bash
-              chmod +x Lumen_0.1.8_amd64.AppImage && ./Lumen_0.1.8_amd64.AppImage
+              chmod +x Lumen_0.1.9_amd64.AppImage && ./Lumen_0.1.9_amd64.AppImage
               ```
 
             Повне видалення (разом із даними застосунку): `./uninstall.sh`

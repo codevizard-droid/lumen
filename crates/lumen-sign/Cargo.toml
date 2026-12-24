@@ -1,6 +1,6 @@
 [package]
 name = "lumen-sign"
-version = "0.1.8"
+version = "0.1.9"
 description = "Signs Lumen release artifacts with the project's Minisign update key"
 authors = ["codevizard-droid"]
 edition = "2024"

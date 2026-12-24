@@ -341,6 +341,70 @@
 - Оновлено документацію: `README.md`, `docs/ROADMAP.md`,
   `docs/PROJECT_VISION.md`, `Installers/**`, release notes у workflow.
 
+## Зміни після 0.1.8 (не закомічено)
+
+- **UI**: у `SourceRow` прибрано дубльовану risk-мітку, фіксовану висоту
+  (тепер рядок росте за вмістом) і альфа-анімації фону/рамки, що давали
+  градієнтні артефакти; `SourceDialog` став адаптивним (до 760×620),
+  використовує суцільний фон без напівпрозорих градієнтів і має підказку
+  прокрутки для довгих списків.
+- **Категорія «Ігри»**: спільний модуль `lumen-core/src/search/category.rs`;
+  Mindustry та інші ігри (`.minds`, `.nsp`, `.wad`, `.love`, game-хости,
+  ключові слова) класифікуються як `game`, а не `app`; додано фільтр-пігулку
+  «Ігри» та локалізовані підписи.
+- **`yt-dlp`**: модуль `lumen-core/src/ytdlp.rs` — пошук бінарника
+  (`LUMEN_YTDLP`, sidecar, `PATH`), підтримка медіа-хостів у веб-пошуку,
+  fallback у завантажувачі, розбір прогресу, пауза/скасування. Опційно:
+  без `yt-dlp` поведінка не змінюється.
+- **Екстрактор файлів зі сторінок**: `lumen-core/src/page.rs` — нативний Rust
+  (без нових залежностей): `<a>/<area>/<source>/<video>/<audio>/<embed>/
+  <object>`, `og:video`/`og:audio`, голі URL у видимому тексті,
+  same-host `<include-fragment>`, розв’язання відносних URL, фільтрація
+  CSS/JS/шрифтів, обмежена перевірка посилань без розширення (HEAD/GET
+  `Range`, `Content-Disposition`), групування/дедуплікація. Інтегровано у
+  `search/web.rs` (до 3 сторінок і 6 файлів з кожної під час веб-пошуку) та в
+  `resolver.rs` (`resolve_generic`: вибір основного файлу зі сторінки).
+- **`gallery-dl` (опційно)**: `lumen-core/src/gallerydl.rs` — пошук бінарника
+  (`LUMEN_GALLERY_DL`, sidecar, `PATH`), підтримка відомих галерей, отримання
+  прямих URL через `--get-urls --range 1-N`; далі звичайний HTTP-двигун.
+- **Декларативні рецепти й підписаний каталог**: `lumen-core/src/recipes.rs`,
+  `search/recipes.rs`, `recipes_default.json` (GNU FTP, Apache). Каталог
+  `recipes.json` + `.minisig` перевіряється Minisign-ключем `UPDATE_PUBKEY`,
+  кешується в `<data_dir>/recipes.json`; фонове оновлення на старті
+  (`refresh_default_background`, endpoint можна змінити через
+  `LUMEN_RECIPES_ENDPOINT`, файл — `LUMEN_RECIPES_FILE`).
+- **Нові провайдери**: GitLab, Codeberg (Forgejo API; резолвер бере release
+  asset або архів гілки), AUR (снапшот `.tar.gz`), Homebrew Cask (кеш
+  `cask.json` 6 год), AppImageHub (кеш `apps.json`), плюс резолвери
+  `resolve_gitlab`/`resolve_codeberg`. Веб-пошук отримав fallback
+  DuckDuckGo → SearXNG (`LUMEN_SEARXNG_URL`/Налаштування) → Bing RSS.
+- **RSS/Atom**: `page::extract_feed_links` розпізнає RSS/Atom-фіди й витягує
+  посилання так само, як зі HTML-сторінки.
+- **UI**: кнопка швидкого завантаження `↓` на плитці (`on_quick_download`,
+  обирає перше не-`danger` джерело, небезпечні — через `RiskDialog`); бейджі
+  платформ у `TileData.platforms_label` (Windows/Linux/macOS/Android/iOS/JAR).
+  «Оновити все» й показ команди в рядку оновлення вже були наявні — перевірено.
+- **Налаштування інструментів**: поля `ytdlp_path`, `gallerydl_path`,
+  `searxng_url`; статус `yt-dlp`/`gallery-dl`; кнопка «Встановити yt-dlp»
+  (завантаження з GitHub Releases + перевірка SHA-256 у
+  `<data_dir>/tools`); плейлисти/канали `yt-dlp` розгортаються через
+  `--flat-playlist --playlist-end 8`.
+- **Багатопотоковість**: `download_file_segmented` у `downloader.rs`
+  (4–8 `Range`-з'єднань для файлів ≥4 МБ, `Accept-Ranges: bytes`), прогрес
+  через mpsc-монітор; при помилці/паузі seg0 зберігається як `.part` для
+  resume, при відмові сервера — автоматичний fallback на один потік.
+- **ADR-017 (Windows драйвери)**: створено
+  `docs/adr/ADR-017-windows-driver-installation.md` і чисті команди
+  `windows_package_kind`/`windows_extract_cab_spec`/`windows_install_spec`/
+  `windows_elevated_spec` (expand/pnputil/msiexec + PowerShell RunAs) з
+  тестами. Повний Windows-runtime ще не підключено (потрібен Windows CI/VM).
+- **Перевірка Windows (статична)**: `lumen.nsi` містить `MUI_PAGE_LICENSE`
+  з `LICENSE`, усі файли (`LICENSE`, `NOTICE`, `TRADEMARK.md`,
+  `THIRD_PARTY_NOTICES.md`, `licenses/*.txt`, `licenses/README.md`, іконка)
+  існують; `makensis`/Windows VM у цьому середовищі відсутні, тому живий
+  smoke test (вікно ліцензії, `%LOCALAPPDATA%\Programs\Lumen`, ярлики)
+  залишається ручним кроком на Windows.
+
 ## Що НЕ зроблено / відомі обмеження
 
 1. **Автооновлення не працює, поки репозиторій приватний.**

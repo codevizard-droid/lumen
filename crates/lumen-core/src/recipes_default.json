@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "recipes": [
+    {
+      "id": "gnu-ftp",
+      "name": "GNU FTP",
+      "homepage": "https://www.gnu.org/software/",
+      "search_url": "https://ftp.gnu.org/gnu/{query_lower}/",
+      "include": ["\\.tar\\.(gz|xz|bz2)$", "\\.zip$"],
+      "category": "app",
+      "trust": "official"
+    },
+    {
+      "id": "apache",
+      "name": "Apache",
+      "homepage": "https://www.apache.org/",
+      "search_url": "https://downloads.apache.org/{query_lower}/",
+      "include": ["\\.tar\\.(gz|xz|bz2)$", "\\.zip$"],
+      "category": "app",
+      "trust": "verified"
+    }
+  ]
+}

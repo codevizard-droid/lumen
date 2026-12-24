@@ -158,6 +158,96 @@ fn filename_from_url(url: &str) -> String {
     url.split('/').last().unwrap_or("download").to_string()
 }
 
+/// Lowercased extension of a URL path (handles `.tar.gz` as `tar.gz`).
+fn url_extension_lower(url: &str) -> String {
+    let path = reqwest::Url::parse(url)
+        .map(|parsed| parsed.path().to_string())
+        .unwrap_or_else(|_| url.to_string());
+    let name = path.rsplit('/').next().unwrap_or("").to_ascii_lowercase();
+    name.split_once('.')
+        .map(|(_, rest)| rest.to_string())
+        .unwrap_or_default()
+}
+
+/// Prefer an installer/archive over media or documents when a page offers
+/// several files.
+fn candidate_priority(url: &str) -> u8 {
+    let ext = url_extension_lower(url);
+    if ["exe", "msi", "appimage", "deb", "rpm", "dmg", "pkg", "apk", "msix", "appx"]
+        .iter()
+        .any(|e| ext == *e)
+    {
+        4
+    } else if ["zip", "7z", "rar", "tar.gz", "tgz", "tar.xz", "tar.bz2", "iso", "jar", "whl"]
+        .iter()
+        .any(|e| ext == *e)
+    {
+        3
+    } else if ["pdf", "epub", "docx", "xlsx", "pptx"]
+        .iter()
+        .any(|e| ext == *e)
+    {
+        2
+    } else if ["mp4", "mkv", "webm", "mp3", "flac"]
+        .iter()
+        .any(|e| ext == *e)
+    {
+        1
+    } else {
+        0
+    }
+}
+
+fn filename_for(url: &str) -> String {
+    reqwest::Url::parse(url)
+        .ok()
+        .and_then(|parsed| {
+            let name = parsed.path_segments()?.next_back()?.to_string();
+            urlencoding::decode(&name).ok().map(|s| s.into_owned())
+        })
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| filename_from_url(url))
+}
+
+/// Resolve a generic/Web URL: direct files pass through, media/image pages go
+/// to the optional CLI engines, and ordinary HTML pages are scanned for the
+/// files they link to.
+async fn resolve_generic(client: &Client, url: &str) -> Result<(String, String), String> {
+    if is_direct_file(url) {
+        return Ok((url.to_string(), filename_for(url)));
+    }
+    if !url.starts_with("http://") && !url.starts_with("https://") {
+        return Ok((url.to_string(), filename_from_url(url)));
+    }
+
+    if crate::ytdlp::is_available() && crate::ytdlp::supports_url(url) {
+        return Ok((url.to_string(), filename_for(url)));
+    }
+
+    if crate::gallerydl::is_available() && crate::gallerydl::supports_url(url) {
+        if let Ok(urls) = crate::gallerydl::list_urls(url, 8).await {
+            if let Some(best) = urls
+                .into_iter()
+                .max_by_key(|candidate| candidate_priority(candidate))
+            {
+                let filename = filename_for(&best);
+                return Ok((best, filename));
+            }
+        }
+    }
+
+    if let Ok(files) = crate::page::extract_files(client, url).await {
+        if let Some(best) = files
+            .into_iter()
+            .max_by_key(|file| candidate_priority(&file.url))
+        {
+            return Ok((best.url, best.filename));
+        }
+    }
+
+    Ok((url.to_string(), filename_from_url(url)))
+}
+
 fn content_type_from_extension(filename: &str) -> Option<String> {
     let lower = filename.to_lowercase();
     if lower.ends_with(".exe") || lower.ends_with(".msi") {
@@ -209,6 +299,8 @@ pub async fn resolve(url: &str, source: &str) -> Result<ResolvedArtifact, String
 
     let (direct_url, filename) = match source {
         "GitHub" => resolve_github(&client, url).await?,
+        "GitLab" => resolve_gitlab(&client, url).await?,
+        "Codeberg" => resolve_codeberg(&client, url).await?,
         "Archive.org" => resolve_archive(&client, url).await?,
         "Official" => resolve_official(&client, url).await?,
         "SourceForge" => resolve_sourceforge(&client, url).await?,
@@ -222,7 +314,7 @@ pub async fn resolve(url: &str, source: &str) -> Result<ResolvedArtifact, String
         "PyPI" => resolve_pypi(&client, url).await?,
         "npm" => resolve_npm(&client, url).await?,
         "crates.io" => resolve_cratesio(&client, url).await?,
-        _ => (url.to_string(), filename_from_url(url)),
+        _ => resolve_generic(&client, url).await?,
     };
 
     // Get content-type and size from HEAD request
@@ -508,6 +600,126 @@ async fn resolve_cratesio(client: &Client, url: &str) -> Result<(String, String)
     }
     
     Ok((url.to_string(), filename_from_url(url)))
+}
+
+async fn resolve_gitlab(client: &Client, url: &str) -> Result<(String, String), String> {
+    if is_direct_file(url) {
+        return Ok((url.to_string(), filename_for(url)));
+    }
+    let parsed = reqwest::Url::parse(url).map_err(|e| e.to_string())?;
+    let path = parsed.path().trim_matches('/').trim_end_matches(".git");
+    if path.is_empty() {
+        return Err("GitLab URL has no project path".into());
+    }
+    let project = urlencoding::encode(path);
+    let release_url = format!(
+        "https://gitlab.com/api/v4/projects/{project}/releases?per_page=1"
+    );
+    if let Ok(response) = client.get(&release_url).send().await {
+        if response.status().is_success() {
+            if let Ok(releases) = response.json::<Vec<serde_json::Value>>().await {
+                if let Some(release) = releases.first() {
+                    let mut candidates: Vec<String> = Vec::new();
+                    if let Some(links) = release
+                        .pointer("/assets/links")
+                        .and_then(|v| v.as_array())
+                    {
+                        for link in links {
+                            if let Some(link_url) = link.get("url").and_then(|v| v.as_str()) {
+                                candidates.push(link_url.to_string());
+                            }
+                        }
+                    }
+                    if let Some(sources) = release
+                        .pointer("/assets/sources")
+                        .and_then(|v| v.as_array())
+                    {
+                        for source in sources {
+                            if let Some(source_url) = source.get("url").and_then(|v| v.as_str()) {
+                                candidates.push(source_url.to_string());
+                            }
+                        }
+                    }
+                    if let Some(best) = candidates
+                        .into_iter()
+                        .filter(|url| url.starts_with("http"))
+                        .max_by_key(|url| candidate_priority(url))
+                    {
+                        return Ok((best.clone(), filename_for(&best)));
+                    }
+                }
+            }
+        }
+    }
+
+    // No release: fall back to the default-branch source archive.
+    let project_url = format!("https://gitlab.com/api/v4/projects/{project}");
+    if let Ok(response) = client.get(&project_url).send().await {
+        if let Ok(project) = response.json::<serde_json::Value>().await {
+            let branch = project
+                .get("default_branch")
+                .and_then(|v| v.as_str())
+                .unwrap_or("main");
+            let repo = path.rsplit('/').next().unwrap_or("project");
+            let archive = format!(
+                "https://gitlab.com/{path}/-/archive/{branch}/{repo}-{branch}.tar.gz"
+            );
+            return Ok((archive.clone(), filename_for(&archive)));
+        }
+    }
+    Err("No downloadable GitLab release or archive found".into())
+}
+
+async fn resolve_codeberg(client: &Client, url: &str) -> Result<(String, String), String> {
+    if is_direct_file(url) {
+        return Ok((url.to_string(), filename_for(url)));
+    }
+    let parsed = reqwest::Url::parse(url).map_err(|e| e.to_string())?;
+    let path = parsed.path().trim_matches('/').trim_end_matches(".git");
+    if path.split('/').count() < 2 {
+        return Err("Codeberg URL has no repository path".into());
+    }
+    let releases_url = format!("https://codeberg.org/api/v1/repos/{path}/releases?limit=1");
+    if let Ok(response) = client.get(&releases_url).send().await {
+        if response.status().is_success() {
+            if let Ok(releases) = response.json::<Vec<serde_json::Value>>().await {
+                if let Some(release) = releases.first() {
+                    let mut candidates: Vec<String> = Vec::new();
+                    if let Some(assets) = release.get("assets").and_then(|v| v.as_array()) {
+                        for asset in assets {
+                            if let Some(url) = asset.get("browser_download_url").and_then(|v| v.as_str()) {
+                                candidates.push(url.to_string());
+                            }
+                        }
+                    }
+                    for key in ["zipball_url", "tarball_url"] {
+                        if let Some(url) = release.get(key).and_then(|v| v.as_str()) {
+                            candidates.push(url.to_string());
+                        }
+                    }
+                    if let Some(best) = candidates
+                        .into_iter()
+                        .filter(|u| u.starts_with("http"))
+                        .max_by_key(|u| candidate_priority(u))
+                    {
+                        return Ok((best.clone(), filename_for(&best)));
+                    }
+                }
+            }
+        }
+    }
+    let repo_url = format!("https://codeberg.org/api/v1/repos/{path}");
+    if let Ok(response) = client.get(&repo_url).send().await {
+        if let Ok(repo) = response.json::<serde_json::Value>().await {
+            let branch = repo
+                .get("default_branch")
+                .and_then(|v| v.as_str())
+                .unwrap_or("main");
+            let archive = format!("https://codeberg.org/{path}/archive/{branch}.zip");
+            return Ok((archive.clone(), filename_for(&archive)));
+        }
+    }
+    Err("No downloadable Codeberg release or archive found".into())
 }
 
 async fn resolve_github(client: &Client, url: &str) -> Result<(String, String), String> {

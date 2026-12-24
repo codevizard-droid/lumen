@@ -1,6 +1,6 @@
 # Lumen — релізні інсталятори
 
-Lumen 0.1.8 збирається як нативний Rust/Slint-застосунок. Node, Tauri,
+Lumen 0.1.9 збирається як нативний Rust/Slint-застосунок. Node, Tauri,
 WebView2 і WebKitGTK не потрібні. Сторінка релізу публікує інсталятори без
 зміни версії застосунку:
 
@@ -34,8 +34,8 @@ Windows або дозвольте це зробити GitHub Actions.
 `latest.json`:
 
 ```bash
-git tag -a v0.1.8 -m "Lumen 0.1.8"
-git push origin v0.1.8
+git tag -a v0.1.9 -m "Lumen 0.1.9"
+git push origin v0.1.9
 ```
 
 Робочий процес `.github/workflows/build.yml`:
@@ -70,8 +70,8 @@ git push origin v0.1.8
 назвами:
 
 ```bash
-git tag -f -a v0.1.8 -m "Lumen 0.1.8"
-git push --force origin v0.1.8
+git tag -f -a v0.1.9 -m "Lumen 0.1.9"
+git push --force origin v0.1.9
 ```
 
 ## Варіант B — локальна збірка

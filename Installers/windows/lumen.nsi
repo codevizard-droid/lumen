@@ -1,8 +1,8 @@
 ; Lumen NSIS installer (native Rust/Slint build; no Tauri/WebView).
 ;
 ; Build from the repository root:
-;   makensis /DVERSION=0.1.8 /DSOURCE_EXE=<abs path to lumen.exe> ^
-;            /DOUTFILE=<abs path to Lumen_0.1.8_x64-setup.exe> ^
+;   makensis /DVERSION=0.1.9 /DSOURCE_EXE=<abs path to lumen.exe> ^
+;            /DOUTFILE=<abs path to Lumen_0.1.9_x64-setup.exe> ^
 ;            /DICON_FILE=<abs path to lumen.ico> Installers\windows\lumen.nsi
 ;
 ; Per-user install ($LOCALAPPDATA\Programs\Lumen), no administrator rights.

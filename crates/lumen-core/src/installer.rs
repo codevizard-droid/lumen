@@ -221,6 +221,91 @@ pub fn validated_package(root: &Path, path: &Path, url: &str) -> Result<PathBuf,
     Ok(file)
 }
 
+/// Package format of a downloaded Windows driver.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowsPackageKind {
+    Cab,
+    Msi,
+    Inf,
+    Exe,
+    Other,
+}
+
+pub fn windows_package_kind(path: &Path) -> WindowsPackageKind {
+    let ext = path
+        .extension()
+        .map(|ext| ext.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "cab" => WindowsPackageKind::Cab,
+        "msi" => WindowsPackageKind::Msi,
+        "inf" => WindowsPackageKind::Inf,
+        "exe" => WindowsPackageKind::Exe,
+        _ => WindowsPackageKind::Other,
+    }
+}
+
+/// Extract every file of a `.cab` driver archive into `dest` with the
+/// built-in Windows `expand.exe` (no elevation required).
+pub fn windows_extract_cab_spec(cab: &Path, dest: &Path) -> CommandSpec {
+    CommandSpec {
+        program: "expand".into(),
+        args: vec![
+            "-F:*".into(),
+            cab.to_string_lossy().to_string(),
+            dest.to_string_lossy().to_string(),
+        ],
+    }
+}
+
+/// The unelevated installer command for a validated driver file.
+///
+/// `.cab` returns `None` because it must be extracted first and the `.inf`
+/// inside passed here; `.exe` vendor wrappers are never executed automatically.
+pub fn windows_install_spec(path: &Path) -> Option<CommandSpec> {
+    let path_text = path.to_string_lossy().to_string();
+    match windows_package_kind(path) {
+        WindowsPackageKind::Msi => Some(CommandSpec {
+            program: "msiexec".into(),
+            args: vec!["/i".into(), path_text, "/qn".into(), "/norestart".into()],
+        }),
+        WindowsPackageKind::Inf => Some(CommandSpec {
+            program: "pnputil".into(),
+            args: vec!["/add-driver".into(), path_text, "/install".into()],
+        }),
+        WindowsPackageKind::Cab | WindowsPackageKind::Exe | WindowsPackageKind::Other => None,
+    }
+}
+
+fn powershell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "''"))
+}
+
+/// Wrap an argv spec in a UAC elevation through PowerShell's
+/// `Start-Process -Verb RunAs`, preserving the exit code for the caller.
+pub fn windows_elevated_spec(spec: &CommandSpec) -> CommandSpec {
+    let args = spec
+        .args
+        .iter()
+        .map(|arg| powershell_quote(arg))
+        .collect::<Vec<_>>()
+        .join(",");
+    let command = format!(
+        "$p = Start-Process -FilePath {} -ArgumentList @({}) -Verb RunAs -Wait -PassThru; exit $p.ExitCode",
+        powershell_quote(&spec.program),
+        args
+    );
+    CommandSpec {
+        program: "powershell".into(),
+        args: vec![
+            "-NoProfile".into(),
+            "-NonInteractive".into(),
+            "-Command".into(),
+            command,
+        ],
+    }
+}
+
 #[cfg(not(target_os = "linux"))]
 fn unsupported_platform() -> String {
     match Platform::current() {
@@ -797,6 +882,68 @@ mod tests {
         assert_eq!(spec.args[0], "dnf");
         assert_eq!(spec.args[1], "install");
         assert_eq!(spec.args[2], "-y");
+    }
+
+    #[test]
+    fn windows_driver_package_formats() {
+        assert_eq!(
+            windows_package_kind(Path::new("C:\\dl\\driver.cab")),
+            WindowsPackageKind::Cab
+        );
+        assert_eq!(
+            windows_package_kind(Path::new("C:\\dl\\driver.msi")),
+            WindowsPackageKind::Msi
+        );
+        assert_eq!(
+            windows_package_kind(Path::new("C:\\dl\\driver.inf")),
+            WindowsPackageKind::Inf
+        );
+        assert_eq!(
+            windows_package_kind(Path::new("C:\\dl\\setup.exe")),
+            WindowsPackageKind::Exe
+        );
+    }
+
+    #[test]
+    fn windows_install_commands_use_argv_specs() {
+        let inf = Path::new("C:\\Users\\A B\\Downloads\\Lumen\\nvidia.inf");
+        let spec = windows_install_spec(inf).expect("inf spec");
+        assert_eq!(spec.program, "pnputil");
+        assert_eq!(
+            spec.args,
+            vec![
+                "/add-driver".to_string(),
+                inf.to_string_lossy().to_string(),
+                "/install".to_string()
+            ]
+        );
+
+        let msi = Path::new("C:\\dl\\vendor.msi");
+        let spec = windows_install_spec(msi).expect("msi spec");
+        assert_eq!(spec.program, "msiexec");
+        assert_eq!(spec.args[0], "/i");
+        assert_eq!(spec.args.last().map(String::as_str), Some("/norestart"));
+
+        // A cab must be extracted first, and vendor .exe wrappers are manual.
+        assert!(windows_install_spec(Path::new("C:\\dl\\driver.cab")).is_none());
+        assert!(windows_install_spec(Path::new("C:\\dl\\setup.exe")).is_none());
+    }
+
+    #[test]
+    fn windows_cab_extraction_and_elevation_are_escaped() {
+        let cab = Path::new("C:\\Users\\O'Brien\\driver.cab");
+        let extract = windows_extract_cab_spec(cab, Path::new("C:\\Temp\\drv"));
+        assert_eq!(extract.program, "expand");
+        assert_eq!(extract.args[0], "-F:*");
+
+        let inf = Path::new("C:\\Users\\O'Brien\\driver.inf");
+        let spec = windows_elevated_spec(&windows_install_spec(inf).expect("inf spec"));
+        assert_eq!(spec.program, "powershell");
+        let command = spec.args.last().expect("command");
+        assert!(command.contains("-Verb RunAs"));
+        assert!(command.contains("-Wait"));
+        assert!(command.contains("-PassThru"));
+        assert!(command.contains("O''Brien"));
     }
 
     #[test]

@@ -472,6 +472,7 @@ fn sources_word(count: usize, lang: i32) -> String {
 fn icon_kind(category: &str) -> i32 {
     match category {
         "app" => 7,
+        "game" => 12,
         "document" => 8,
         "video" | "audio" | "image" => 9,
         _ => 4,
@@ -484,6 +485,7 @@ fn matches_category(category: i32, group_category: &str) -> bool {
         2 => group_category == "document",
         3 => matches!(group_category, "video" | "audio" | "image"),
         4 => matches!(group_category, "archive" | "other"),
+        5 => group_category == "game",
         _ => true,
     }
 }
@@ -546,11 +548,91 @@ fn source_detail(source: &SourceOption) -> String {
 fn category_tone(category: &str) -> i32 {
     match category {
         "app" => 0,
+        "game" => 5,
         "document" => 1,
         "video" | "audio" | "image" | "media" => 2,
         "archive" => 3,
         _ => 4,
     }
+}
+
+/// True when `text` contains `ext` (like ".exe") not followed by another
+/// alphanumeric character or a dot, so ".pkg" does not match ".pkg.tar.zst".
+fn contains_extension(text: &str, ext: &str) -> bool {
+    text.match_indices(ext).any(|(index, _)| {
+        text[index + ext.len()..]
+            .chars()
+            .next()
+            .map(|c| !c.is_ascii_alphanumeric() && c != '.')
+            .unwrap_or(true)
+    })
+}
+
+fn contains_word(text: &str, word: &str) -> bool {
+    text.split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|token| token.eq_ignore_ascii_case(word))
+}
+
+/// Platform hints inferred from the downloadable files in a group.
+fn platforms_label(group: &FileGroup) -> String {
+    let mut windows = false;
+    let mut linux = false;
+    let mut macos = false;
+    let mut android = false;
+    let mut ios = false;
+    let mut jar = false;
+    for source in &group.sources {
+        let text = format!(
+            "{} {} {}",
+            source.url,
+            source.title,
+            source.description.as_deref().unwrap_or("")
+        )
+        .to_lowercase();
+        windows |= contains_extension(&text, ".exe")
+            || contains_extension(&text, ".msi")
+            || contains_extension(&text, ".msix")
+            || contains_extension(&text, ".appx")
+            || contains_word(&text, "windows")
+            || contains_word(&text, "win64")
+            || contains_word(&text, "win32");
+        linux |= contains_extension(&text, ".deb")
+            || contains_extension(&text, ".rpm")
+            || contains_extension(&text, ".appimage")
+            || contains_extension(&text, ".flatpakref")
+            || contains_extension(&text, ".snap")
+            || contains_word(&text, "linux");
+        macos |= contains_extension(&text, ".dmg")
+            || contains_extension(&text, ".pkg")
+            || contains_word(&text, "macos")
+            || contains_word(&text, "darwin")
+            || contains_word(&text, "osx");
+        android |= contains_extension(&text, ".apk")
+            || contains_extension(&text, ".aab")
+            || contains_word(&text, "android");
+        ios |= contains_extension(&text, ".ipa");
+        jar |= contains_extension(&text, ".jar");
+    }
+    let mut labels: Vec<&str> = Vec::new();
+    if windows {
+        labels.push("Windows");
+    }
+    if linux {
+        labels.push("Linux");
+    }
+    if macos {
+        labels.push("macOS");
+    }
+    if android {
+        labels.push("Android");
+    }
+    if ios {
+        labels.push("iOS");
+    }
+    if jar && labels.is_empty() {
+        labels.push("JAR");
+    }
+    labels.join(" · ")
 }
 
 /// Host of the highest-ranked source that has an HTTP(S) URL. Used to fetch
@@ -611,6 +693,7 @@ fn tile_from_group(
         icon_kind: icon_kind(&group.category),
         category_label: category_label(&group.category, lang).into(),
         category_tone: category_tone(&group.category),
+        platforms_label: platforms_label(group).into(),
         image,
         has_image,
         summary: summary.into(),
@@ -1573,6 +1656,32 @@ fn wire(ui: &AppWindow, state: &SharedState, tray: &slint::Weak<LumenTray>) {
             open_group(&ui, &mut st, index);
         });
     }
+    // Quick download: pick the best non-dangerous source and start it
+    // directly; dangerous artifacts still go through the risk dialog.
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_quick_download(move |index| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let source_index = {
+                let mut st = state.lock().unwrap();
+                let Some(group) = st.groups.get(index.max(0) as usize).cloned() else {
+                    return;
+                };
+                if group.sources.is_empty() {
+                    return;
+                }
+                let source_index = group
+                    .sources
+                    .iter()
+                    .position(|source| source.risk != "danger")
+                    .unwrap_or(0) as i32;
+                st.selected_group = Some(group);
+                source_index
+            };
+            handle_source_action(&ui, &state, source_index);
+        });
+    }
     // Source action: resolve and download, or add a magnet torrent.
     {
         let ui_weak = ui.as_weak();
@@ -2444,9 +2553,55 @@ fn wire(ui: &AppWindow, state: &SharedState, tray: &slint::Weak<LumenTray>) {
     {
         let ui_weak = ui.as_weak();
         let state = state.clone();
-        ui.on_settings_save(move |dir, concurrency, auto_open| {
+        ui.on_settings_save(
+            move |dir, concurrency, auto_open, ytdlp_path, gallerydl_path, searxng_url| {
+                let Some(ui) = ui_weak.upgrade() else { return };
+                save_settings(
+                    &ui,
+                    &state,
+                    dir.to_string(),
+                    concurrency,
+                    auto_open,
+                    ytdlp_path.to_string(),
+                    gallerydl_path.to_string(),
+                    searxng_url.to_string(),
+                );
+            },
+        );
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        ui.on_settings_install_ytdlp(move || {
             let Some(ui) = ui_weak.upgrade() else { return };
-            save_settings(&ui, &state, dir.to_string(), concurrency, auto_open);
+            let (rt, shared) = {
+                let st = state.lock().unwrap();
+                (st.rt.clone(), state.clone())
+            };
+            let ui_weak2 = ui.as_weak();
+            let shared2 = shared.clone();
+            rt.spawn(async move {
+                let result = lumen_core::ytdlp::download_binary().await;
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = ui_weak2.upgrade() else { return };
+                    let st = shared2.lock().unwrap();
+                    let lang = st.lang;
+                    let message = match result {
+                        Ok(path) => format!(
+                            "{}: {}",
+                            t(lang, "yt-dlp installed", "yt-dlp встановлено", "yt-dlp установлен"),
+                            path.display()
+                        ),
+                        Err(error) => format!(
+                            "{}: {error}",
+                            t(lang, "Could not install yt-dlp", "Не вдалося встановити yt-dlp", "Не удалось установить yt-dlp")
+                        ),
+                    };
+                    apply_settings_view(&ui, &st);
+                    drop(st);
+                    show_toast_weak(&ui.as_weak(), &shared2, message);
+                });
+            });
         });
     }
     {
@@ -3457,6 +3612,7 @@ fn apply_inventory_view(ui: &AppWindow, st: &AppState) {
 fn category_label(category: &str, lang: i32) -> String {
     match category {
         "app" => t(lang, "Apps", "Програми", "Программы").to_string(),
+        "game" => t(lang, "Games", "Ігри", "Игры").to_string(),
         "document" => t(lang, "Documents", "Документи", "Документы").to_string(),
         "video" | "audio" | "image" | "media" => t(lang, "Media", "Медіа", "Медиа").to_string(),
         "archive" | "other" => t(lang, "Archives", "Архіви", "Архивы").to_string(),
@@ -3980,11 +4136,46 @@ fn handle_view_changed(ui: &AppWindow, state: &SharedState, view: i32) {
 
 // ── Stage 6: settings and auto-update ─────────────────────────────────────
 
+fn tools_status_label(lang: i32) -> String {
+    let installed = t(lang, "installed", "встановлено", "установлено");
+    let missing = t(lang, "not installed", "не встановлено", "не установлено");
+    let ytdlp = if lumen_core::ytdlp::find_binary().is_some() {
+        installed
+    } else {
+        missing
+    };
+    let gallery = if lumen_core::gallerydl::find_binary().is_some() {
+        installed
+    } else {
+        missing
+    };
+    format!("yt-dlp: {ytdlp} · gallery-dl: {gallery}")
+}
+
+/// Push explicit tool paths and the optional SearXNG URL into the core
+/// modules before a search or download starts.
+fn apply_tool_settings(settings: &AppSettings) {
+    let optional_path = |value: &str| {
+        let value = value.trim();
+        (!value.is_empty()).then(|| PathBuf::from(value))
+    };
+    lumen_core::ytdlp::set_configured_path(optional_path(&settings.ytdlp_path));
+    lumen_core::gallerydl::set_configured_path(optional_path(&settings.gallerydl_path));
+    let searx = settings.searxng_url.trim();
+    lumen_core::search::web::set_searxng_url(
+        (!searx.is_empty()).then(|| settings.searxng_url.clone()),
+    );
+}
+
 fn apply_settings_view(ui: &AppWindow, st: &AppState) {
     ui.set_settings_download_dir(st.settings_draft_dir.clone().into());
     ui.set_settings_default_dir(lumen_core::downloader::default_download_dir().into());
     ui.set_settings_concurrency(st.settings.concurrent_downloads as i32);
     ui.set_settings_auto_open(st.settings.auto_open_downloads);
+    ui.set_settings_ytdlp_path(st.settings.ytdlp_path.clone().into());
+    ui.set_settings_gallerydl_path(st.settings.gallerydl_path.clone().into());
+    ui.set_settings_searxng_url(st.settings.searxng_url.clone().into());
+    ui.set_settings_tools_status(tools_status_label(st.lang).into());
     ui.set_update_checking(st.update_checking);
 }
 
@@ -4132,6 +4323,9 @@ fn save_settings(
     dir: String,
     concurrency: i32,
     auto_open: bool,
+    ytdlp_path: String,
+    gallerydl_path: String,
+    searxng_url: String,
 ) {
     let (core, rt, mut next) = {
         let st = state.lock().unwrap();
@@ -4141,6 +4335,9 @@ fn save_settings(
             theme: st.settings.theme.clone(),
             language: AppSettings::language_code(st.lang).to_string(),
             auto_open_downloads: auto_open,
+            ytdlp_path: ytdlp_path.trim().to_string(),
+            gallerydl_path: gallerydl_path.trim().to_string(),
+            searxng_url: searxng_url.trim().to_string(),
         };
         (st.core.clone(), st.rt.clone(), next)
     };
@@ -4175,6 +4372,7 @@ fn save_settings(
                         st.settings = saved;
                         st.settings_draft_dir = st.settings.download_dir.clone();
                         st.download_dir = effective_download_dir(&st.settings);
+                        apply_tool_settings(&st.settings);
                         ui.set_download_dir(st.download_dir.clone().into());
                         apply_settings_view(&ui, &st);
                         refresh_downloads(&ui, &st);
@@ -4224,10 +4422,12 @@ fn reset_settings(ui: &AppWindow, state: &SharedState) {
                         st.settings = defaults;
                         st.settings_draft_dir = st.settings.download_dir.clone();
                         st.download_dir = effective_download_dir(&st.settings);
+                        apply_tool_settings(&st.settings);
                         ui.set_download_dir(st.download_dir.clone().into());
                         st.lang = st.settings.language_index();
                         ui.set_lang(st.lang);
                         reproject_language(&ui, &mut st);
+                        apply_settings_view(&ui, &st);
                         match st.lang {
                             1 => "Налаштування скинуто".to_string(),
                             2 => "Настройки сброшены".to_string(),
@@ -4378,6 +4578,11 @@ fn install_update(ui: &AppWindow, state: &SharedState) {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let rt = tokio::runtime::Runtime::new()?;
     let rt_handle = rt.handle().clone();
+    // Best-effort refresh of the signed recipe catalog; the bundled/cached
+    // catalog keeps search working offline or when the endpoint is missing.
+    rt_handle.spawn(async {
+        lumen_core::recipes::refresh_default_background().await;
+    });
 
     let dir = data_dir();
     std::fs::create_dir_all(&dir)?;
@@ -4394,6 +4599,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok::<_, String>((db, settings))
     })?;
     let saved_lang = Some(settings.language_index());
+    apply_tool_settings(&settings);
     let lang = std::env::var("LUMEN_LANG")
         .ok()
         .and_then(|v| v.parse::<i32>().ok())
@@ -4673,6 +4879,13 @@ mod tests {
     }
 
     #[test]
+    fn platform_badge_extension_matching_avoids_pkg_tar_zst() {
+        assert!(contains_extension("tool-1.0.pkg", ".pkg"));
+        assert!(!contains_extension("tool-1.0.pkg.tar.zst", ".pkg"));
+        assert!(contains_extension("app.exe?download=1", ".exe"));
+    }
+
+    #[test]
     fn category_filter_matches_react_semantics() {
         assert!(matches_category(0, "anything"));
         assert!(matches_category(1, "app"));
@@ -4684,6 +4897,9 @@ mod tests {
         assert!(!matches_category(3, "app"));
         assert!(matches_category(4, "archive"));
         assert!(matches_category(4, "other"));
+        assert!(matches_category(5, "game"));
+        assert!(!matches_category(5, "app"));
+        assert!(!matches_category(1, "game"));
     }
 
     #[test]

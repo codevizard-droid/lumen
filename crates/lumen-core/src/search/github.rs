@@ -216,19 +216,28 @@ fn repo_result(item: GhItem) -> SearchResult {
         .language
         .map(|l| format!(" · {}", l))
         .unwrap_or_default();
+    let description_text = item.description.clone().unwrap_or_default();
     let desc = format!(
         "{}{} · ★ {}",
-        item.description.unwrap_or_default(),
+        description_text,
         lang,
         item.stargazers_count
     );
 
+    let category = if super::category::looks_like_game(&item.full_name)
+        || super::category::looks_like_game(&description_text)
+        || super::category::url_looks_like_game(&item.html_url)
+    {
+        "game"
+    } else {
+        "app"
+    };
     SearchResult {
         id: format!("gh-{}", item.full_name),
         title: item.full_name.clone(),
         url: item.html_url,
         source: "GitHub".into(),
-        category: "app".into(),
+        category: category.into(),
         size: Some(item.size * 1024),
         seeders: None,
         risk,
@@ -243,12 +252,20 @@ fn repo_result(item: GhItem) -> SearchResult {
 
 fn asset_result(item: &GhItem, asset: GhAsset) -> SearchResult {
     let risk = assess_risk_provisional(&asset.name, &asset.browser_download_url, "GitHub");
+    let category = if super::category::url_looks_like_game(&asset.browser_download_url)
+        || super::category::looks_like_game(&asset.name)
+        || super::category::looks_like_game(&item.full_name)
+    {
+        "game"
+    } else {
+        super::category::category_for_url(&asset.browser_download_url)
+    };
     SearchResult {
         id: format!("gh-{}-{}", item.full_name, asset.name),
         title: item.full_name.clone(),
         url: asset.browser_download_url,
         source: "GitHub".into(),
-        category: "app".into(),
+        category: category.into(),
         size: Some(asset.size),
         seeders: None,
         risk,

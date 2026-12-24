@@ -8,19 +8,26 @@ use reqwest::Client;
 use std::time::Duration;
 use tokio::time::timeout;
 
+pub mod appimage;
 pub mod archive;
+pub mod aur;
+pub mod category;
+pub mod codeberg;
 pub mod cratesio;
 pub mod driver;
 pub mod filehippo;
 pub mod fosshub;
 pub mod flathub;
 pub mod github;
+pub mod gitlab;
+pub mod homebrew;
 pub mod microsoft_store;
 mod group;
 pub mod npm;
 pub mod official;
 pub mod package_manager;
 pub mod pypi;
+pub mod recipes;
 pub mod snapcraft;
 pub mod softpedia;
 pub mod sourceforge;
@@ -64,6 +71,12 @@ impl SearchEngine {
                 Box::new(softpedia::SoftpediaProvider),
                 Box::new(winget::WingetProvider),
                 Box::new(flathub::FlathubProvider),
+                Box::new(gitlab::GitLabProvider),
+                Box::new(codeberg::CodebergProvider),
+                Box::new(aur::AurProvider),
+                Box::new(homebrew::HomebrewCaskProvider),
+                Box::new(appimage::AppImageHubProvider),
+                Box::new(recipes::RecipesProvider),
                 Box::new(torrent::TorrentProvider),
                 // Web is kept as a source of direct file links only. Page
                 // results are discarded, so the user never leaves Lumen for a

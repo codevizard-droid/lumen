@@ -47,14 +47,22 @@ fn json_to_string(v: &Option<serde_json::Value>) -> String {
     }
 }
 
-fn map_category(mediatype: &str) -> &'static str {
+fn map_category(mediatype: &str, title: &str, description: &str) -> &'static str {
     match mediatype {
         "movies" | "video" => "video",
         "audio" | "etree" => "audio",
         "texts" | "text" => "document",
-        "software" | "applications" => "app",
+        "software" | "applications" => {
+            if super::category::looks_like_game(title) || super::category::looks_like_game(description) {
+                "game"
+            } else {
+                "app"
+            }
+        }
+        "games" | "game" => "game",
         "image" => "image",
         "data" => "document",
+        _ if super::category::looks_like_game(title) => "game",
         _ => "other",
     }
 }
@@ -85,28 +93,30 @@ impl SearchProvider for ArchiveProvider {
             .map(|doc| {
                 let creator = json_to_string(&doc.creator);
                 let description = json_to_string(&doc.description);
-                let desc = if description.is_empty() {
+                let description = if description.is_empty() {
                     creator
                 } else if creator.is_empty() {
                     description
                 } else {
                     format!("{} — {}", creator, description)
                 };
+                let title = if doc.title.is_empty() {
+                    doc.identifier.clone()
+                } else {
+                    doc.title.clone()
+                };
+                let category = map_category(&doc.mediatype, &title, &description);
 
                 SearchResult {
                     id: format!("archive-{}", doc.identifier),
-                    title: if doc.title.is_empty() {
-                        doc.identifier.clone()
-                    } else {
-                        doc.title.clone()
-                    },
+                    title,
                     url: format!("https://archive.org/download/{}", doc.identifier),
                     source: "Archive.org".into(),
-                    category: map_category(&doc.mediatype).into(),
+                    category: category.into(),
                     size: None,
                     seeders: doc.downloads.map(|d| d.min(u32::MAX as u64) as u32),
                     risk: "safe".into(),
-                    description: Some(desc),
+                    description: Some(description),
                     thumbnail: Some(format!(
                         "https://archive.org/services/img/{}",
                         doc.identifier

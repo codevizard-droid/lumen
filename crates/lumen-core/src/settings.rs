@@ -17,6 +17,15 @@ pub struct AppSettings {
     pub theme: String,
     pub language: String,
     pub auto_open_downloads: bool,
+    /// Optional explicit path to the `yt-dlp` executable.
+    #[serde(default)]
+    pub ytdlp_path: String,
+    /// Optional explicit path to the `gallery-dl` executable.
+    #[serde(default)]
+    pub gallerydl_path: String,
+    /// Optional SearXNG base URL for fallback web search (e.g. http://127.0.0.1:8080).
+    #[serde(default)]
+    pub searxng_url: String,
 }
 
 impl Default for AppSettings {
@@ -27,6 +36,9 @@ impl Default for AppSettings {
             theme: "system".to_string(),
             language: "en".to_string(),
             auto_open_downloads: false,
+            ytdlp_path: String::new(),
+            gallerydl_path: String::new(),
+            searxng_url: String::new(),
         }
     }
 }
@@ -48,6 +60,9 @@ impl AppSettings {
             "ru" => "ru".to_string(),
             _ => "en".to_string(),
         };
+        self.ytdlp_path = self.ytdlp_path.trim().to_string();
+        self.gallerydl_path = self.gallerydl_path.trim().to_string();
+        self.searxng_url = self.searxng_url.trim().trim_end_matches('/').to_string();
     }
 
     pub fn language_index(&self) -> i32 {
@@ -81,6 +96,9 @@ impl AppSettings {
                 "auto_open_downloads".into(),
                 settings.auto_open_downloads.to_string(),
             ),
+            ("ytdlp_path".into(), settings.ytdlp_path),
+            ("gallerydl_path".into(), settings.gallerydl_path),
+            ("searxng_url".into(), settings.searxng_url),
         ]
     }
 
@@ -101,6 +119,9 @@ impl AppSettings {
                         "true" | "1" | "yes"
                     )
                 }
+                "ytdlp_path" => self.ytdlp_path = value.clone(),
+                "gallerydl_path" => self.gallerydl_path = value.clone(),
+                "searxng_url" => self.searxng_url = value.clone(),
                 _ => {}
             }
         }
@@ -148,6 +169,7 @@ mod tests {
             theme: "DISCO".into(),
             language: "de".into(),
             auto_open_downloads: true,
+            ..AppSettings::default()
         };
         settings.normalize();
         assert_eq!(settings.download_dir, "/tmp/dl");
@@ -171,6 +193,9 @@ mod tests {
             theme: "dark".into(),
             language: "ru".into(),
             auto_open_downloads: true,
+            ytdlp_path: "/opt/yt-dlp".into(),
+            gallerydl_path: "/opt/gallery-dl".into(),
+            searxng_url: "http://127.0.0.1:8080".into(),
         };
         let pairs = original.pairs();
         let mut restored = AppSettings::default();

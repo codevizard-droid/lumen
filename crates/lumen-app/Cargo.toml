@@ -1,6 +1,6 @@
 [package]
 name = "lumen-app"
-version = "0.1.8"
+version = "0.1.9"
 description = "Lumen — native Rust desktop application (Slint)"
 authors = ["codevizard-droid"]
 edition = "2024"

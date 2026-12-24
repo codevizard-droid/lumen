@@ -25,7 +25,8 @@ fn map_category(cat: &str) -> &'static str {
         c if c.starts_with('1') => "audio",
         c if c.starts_with('2') => "video",
         c if c.starts_with('3') => "app",
-        c if c.starts_with('4') => "app",
+        // The Pirate Bay category 4 is "Games" (4xx: PC, Mac, PS, Xbox, …).
+        c if c.starts_with('4') => "game",
         c if c.starts_with('5') => "other",
         _ => "other",
     }
